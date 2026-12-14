@@ -170,6 +170,19 @@ test("site explorer crawls one host, skips robots, and stops", async ({
     await expect(architecture.getByText(/Observed click depth/)).toBeVisible();
     await expect(architecture.locator("path.architecture-edge.incoming")).not.toHaveCount(0);
     await expect(architecture.locator("path.architecture-edge.outgoing")).not.toHaveCount(0);
+    const edgeStroke = await architecture
+      .locator("path.architecture-edge.incoming")
+      .first()
+      .evaluate((edge) => getComputedStyle(edge).stroke);
+    const nodeFill = await architecture
+      .locator("svg circle")
+      .first()
+      .evaluate((node) => getComputedStyle(node).fill);
+    expect(edgeStroke).not.toBe("none");
+    expect(nodeFill).not.toBe("rgb(0, 0, 0)");
+    await architecture
+      .locator("svg")
+      .screenshot({ path: testInfo.outputPath("directed-architecture.png") });
     const zoom = architecture.getByRole("button", { name: "Zoom in" });
     await zoom.focus();
     await report.keyboard.press("Enter");

@@ -1365,6 +1365,15 @@ export const messages = {
   "site.architecture.opportunity.noncanonical": "Link to a page declaring another canonical",
   "site.architecture.action.noncanonical":
     "Review the canonical declaration and link target together.",
+  "site.architecture.opportunity.canonicalConflict": "Multiple canonical declarations observed",
+  "site.architecture.action.canonicalConflict":
+    "Review the declarations; their consistency is unknown because only the first value was recorded.",
+  "site.architecture.opportunity.canonicalRedirect": "Canonical points to an observed redirect",
+  "site.architecture.action.canonicalRedirect":
+    "Verify the redirect and review whether the canonical should use its final address.",
+  "site.architecture.opportunity.disconnected": "Section disconnected in the observed graph",
+  "site.architecture.action.disconnected":
+    "Review the observed pages and crawl coverage before changing navigation.",
   "site.architecture.opportunity.broken": "Link to an observed failed target",
   "site.architecture.action.broken":
     "Verify the target and update or repair the link if the failure persists.",

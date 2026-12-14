@@ -27,6 +27,18 @@ const labels: Record<ArchitectureOpportunity["kind"], { title: MessageKey; actio
     title: "site.architecture.opportunity.noncanonical",
     action: "site.architecture.action.noncanonical",
   },
+  canonicalConflict: {
+    title: "site.architecture.opportunity.canonicalConflict",
+    action: "site.architecture.action.canonicalConflict",
+  },
+  canonicalRedirect: {
+    title: "site.architecture.opportunity.canonicalRedirect",
+    action: "site.architecture.action.canonicalRedirect",
+  },
+  disconnected: {
+    title: "site.architecture.opportunity.disconnected",
+    action: "site.architecture.action.disconnected",
+  },
   broken: {
     title: "site.architecture.opportunity.broken",
     action: "site.architecture.action.broken",
@@ -283,41 +295,41 @@ function move(event: PointerEvent) {
 }
 .architecture-edge {
   fill: none;
-  stroke: var(--muted-foreground);
+  stroke: var(--muted);
   opacity: 0.4;
 }
 .architecture-edge.incoming {
-  stroke: var(--info);
+  stroke: var(--success);
   opacity: 1;
   stroke-width: 2;
 }
 .architecture-edge.outgoing {
-  stroke: var(--primary);
+  stroke: var(--accent);
   opacity: 1;
   stroke-width: 2;
 }
 .marker-other {
-  fill: var(--muted-foreground);
+  fill: var(--muted);
 }
 .marker-incoming {
-  fill: var(--info);
+  fill: var(--success);
 }
 .marker-outgoing {
-  fill: var(--primary);
+  fill: var(--accent);
 }
 .architecture-graph circle {
-  fill: var(--primary);
+  fill: var(--accent);
   cursor: pointer;
 }
 .architecture-graph circle.chosen {
-  stroke: var(--foreground);
+  stroke: var(--ink);
   stroke-width: 3;
 }
 .architecture-graph g[role="button"]:focus {
   outline: none;
 }
 .architecture-graph g[role="button"]:focus circle {
-  stroke: var(--foreground);
+  stroke: var(--ink);
   stroke-width: 3;
 }
 .architecture-details {

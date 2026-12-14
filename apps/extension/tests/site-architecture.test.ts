@@ -185,4 +185,37 @@ describe("observed site architecture", () => {
       },
     ]);
   });
+  it("reports observed canonical redirects and conflicting declarations without inventing a canonical edge", () => {
+    const graph = buildArchitecture(
+      session([
+        page("/", ["/article", "/conflict"]),
+        page("/article", [], { canonical: `${origin}/old`, canonicalCount: 1 }),
+        page("/old", [], { finalUrl: `${origin}/new` }),
+        page("/new"),
+        page("/conflict", [], { canonical: `${origin}/new`, canonicalCount: 2 }),
+      ]),
+    );
+    expect(graph.opportunities).toContainEqual({
+      kind: "canonicalRedirect",
+      source: `${origin}/`,
+      url: `${origin}/article`,
+      detail: `${origin}/old → ${origin}/new`,
+    });
+    expect(graph.opportunities).toContainEqual({
+      kind: "canonicalConflict",
+      source: `${origin}/`,
+      url: `${origin}/conflict`,
+      detail: "2",
+    });
+    expect(graph.edges).not.toContainEqual({
+      source: `${origin}/article`,
+      target: `${origin}/new`,
+    });
+  });
+
+  it("does not identify disconnected sections relative to an unobserved entry", () => {
+    const graph = buildArchitecture(session([page("/a"), page("/b")]));
+    expect(graph.components).toHaveLength(2);
+    expect(graph.opportunities.some((item) => item.kind === "disconnected")).toBe(false);
+  });
 });

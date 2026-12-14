@@ -12,7 +12,16 @@ export interface ArchitectureNode {
 }
 
 export interface ArchitectureOpportunity {
-  kind: "deep" | "fewIncoming" | "redirect" | "noncanonical" | "broken" | "sitemapCandidate";
+  kind:
+    | "deep"
+    | "fewIncoming"
+    | "redirect"
+    | "noncanonical"
+    | "canonicalConflict"
+    | "canonicalRedirect"
+    | "broken"
+    | "sitemapCandidate"
+    | "disconnected";
   url: string;
   source?: string;
   detail?: string;
@@ -106,12 +115,27 @@ export function buildArchitecture(
           observedCounts.set(target, (observedCounts.get(target) ?? 0) + 1);
         }
         // A single extracted canonical is not decisive when declarations conflict.
+        if (!targetPage.nonHtml && (targetPage.canonicalCount ?? 0) > 1)
+          addOpportunity({
+            kind: "canonicalConflict",
+            source,
+            url: target,
+            detail: String(targetPage.canonicalCount),
+          });
         const canonical =
           !targetPage.nonHtml && (targetPage.canonicalCount ?? 1) <= 1 && targetPage.canonical
             ? crawlUrl(targetPage.canonical, target)
             : null;
         if (canonical && canonical !== target)
           addOpportunity({ kind: "noncanonical", source, url: target, detail: canonical });
+        const resolvedCanonical = canonical ? identities.get(canonical) : undefined;
+        if (canonical && resolvedCanonical && resolvedCanonical !== canonical)
+          addOpportunity({
+            kind: "canonicalRedirect",
+            source,
+            url: target,
+            detail: `${canonical} → ${resolvedCanonical}`,
+          });
       }
       if (!targetPage || targets.has(target)) continue;
       if (edges.length >= MAX_EDGES) {
@@ -186,6 +210,14 @@ export function buildArchitecture(
         }
       }
     components.push(component);
+  }
+  for (const component of components) {
+    if (entryNodes.size && !component.some((url) => entryNodes.has(url)))
+      addOpportunity({
+        kind: "disconnected",
+        url: component[0]!,
+        detail: String(component.length),
+      });
   }
   const directoryCounts = new Map<string, number>();
   for (const node of nodes) {
