@@ -26,7 +26,7 @@ function nullableString(value: unknown): string | null {
 }
 function nullableNumber(value: unknown): number | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
     throw new BingError("Bing returned invalid data.");
   return value;
 }
@@ -92,6 +92,7 @@ export function createBingWebmasterClient(apiKey: string) {
         redirect: "error",
         signal: controller.signal,
       });
+      if (response.redirected) throw new BingError("Bing returned an unexpected redirect.");
       if (!response.ok) {
         if (response.status === 429)
           throw new BingError("Bing rate limit reached. Try again later.");

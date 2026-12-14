@@ -134,4 +134,32 @@ describe("Bing Webmaster request boundary", () => {
       vi.useRealTimers();
     }
   });
+  it("rejects unsafe counts rather than presenting rounded provider data", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ d: [{ Url: "https://example.com/", IsVerified: true }] })),
+      )
+      .mockResolvedValueOnce(new Response('{"d":[{"Clicks":9007199254740993}]}'));
+    vi.stubGlobal("fetch", fetcher);
+    const client = createBingWebmasterClient("test-key");
+    await client.discoverSites();
+    await expect(client.observations("https://example.com/", "traffic")).rejects.toThrow(
+      "invalid data",
+    );
+  });
+
+  it("rejects a redirected response even when a fetch implementation returns one", async () => {
+    const response = new Response(JSON.stringify({ d: [] }));
+    Object.defineProperty(response, "redirected", { value: true });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+    await expect(createBingWebmasterClient("test-key").discoverSites()).rejects.toThrow(
+      "unexpected redirect",
+    );
+  });
+
+  it("treats an empty documented response as an empty site list", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ d: [] }))));
+    await expect(createBingWebmasterClient("test-key").discoverSites()).resolves.toEqual([]);
+  });
 });
