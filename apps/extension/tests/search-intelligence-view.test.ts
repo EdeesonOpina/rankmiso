@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({
   manifest: vi.fn(),
+  available: true,
   permissions: { request: vi.fn() },
   identity: { getAuthToken: vi.fn(), removeCachedAuthToken: vi.fn() },
   list: vi.fn(),
@@ -14,7 +15,9 @@ vi.mock("wxt/browser", () => ({
   browser: {
     runtime: { getManifest: harness.manifest },
     permissions: harness.permissions,
-    identity: harness.identity,
+    get identity() {
+      return harness.available ? harness.identity : undefined;
+    },
   },
 }));
 vi.mock("../src/services/search-console", async (importOriginal) => ({
@@ -30,6 +33,7 @@ import { SearchConsoleError } from "../src/services/search-console";
 describe("Search Intelligence", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    harness.available = true;
     harness.manifest.mockReturnValue({ oauth2: { client_id: "public-client" } });
     harness.permissions.request.mockResolvedValue(true);
     harness.identity.getAuthToken.mockResolvedValue({ token: "private" });
@@ -167,5 +171,19 @@ describe("Search Intelligence", () => {
     expect(selects[3]!.find('option[value="query"]').attributes("disabled")).toBeDefined();
     expect(selects[3]!.find('option[value="device"]').attributes("disabled")).toBeDefined();
     expect(selects[4]!.attributes("disabled")).toBeDefined();
+  });
+  it("resolves optional Identity after permission is granted", async () => {
+    harness.available = false;
+    harness.permissions.request.mockImplementationOnce(async () => {
+      harness.available = true;
+      return true;
+    });
+    const wrapper = mount(SearchIntelligenceView);
+    const connect = wrapper.findAll("button").find((button) => button.text() === "Connect Google")!;
+    expect(connect.attributes("disabled")).toBeUndefined();
+    await connect.trigger("click");
+    await flushPromises();
+    expect(harness.identity.getAuthToken).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("sc-domain:example.com");
   });
 });

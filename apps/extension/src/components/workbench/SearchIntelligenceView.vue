@@ -57,9 +57,15 @@ watch([scope, searchType], ([nextScope, nextType]) => {
   if (nextScope === "generativeAi" || nextType === "discover") branded.value = "";
   if (nextType === "discover") devices.value = [];
 });
-const identity = !import.meta.env.FIREFOX
-  ? (browser.identity as unknown as SearchConsoleIdentity | undefined)
-  : undefined;
+// Optional Identity is exposed only after permission is granted. Resolve it at call time.
+const identity: SearchConsoleIdentity | undefined = import.meta.env.FIREFOX
+  ? undefined
+  : {
+      getAuthToken: (details) =>
+        (browser.identity as unknown as SearchConsoleIdentity).getAuthToken(details),
+      removeCachedAuthToken: (details) =>
+        (browser.identity as unknown as SearchConsoleIdentity).removeCachedAuthToken(details),
+    };
 const permissions = browser.permissions as unknown as SearchConsolePermissions;
 const clientId = (browser.runtime.getManifest() as unknown as { oauth2?: { client_id?: string } })
   .oauth2?.client_id;
