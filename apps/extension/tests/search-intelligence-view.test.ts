@@ -67,4 +67,43 @@ describe("Search Intelligence", () => {
     expect(harness.identity.removeCachedAuthToken).toHaveBeenCalledWith({ token: "private" });
     expect(wrapper.text()).not.toContain("30.00%");
   });
+  it("shows structured inspection and sitemap results on explicit requests", async () => {
+    harness.inspect.mockResolvedValue({
+      coverageState: "Indexed",
+      indexingState: null,
+      robotsTxtState: null,
+      pageFetchState: null,
+      lastCrawlTime: null,
+      googleCanonical: "https://example.com/a",
+      userCanonical: null,
+      sitemaps: [],
+    });
+    harness.sitemaps.mockResolvedValue([
+      {
+        path: "https://example.com/sitemap.xml",
+        lastSubmitted: null,
+        lastDownloaded: null,
+        isPending: false,
+        errors: "0",
+        warnings: null,
+      },
+    ]);
+    const wrapper = mount(SearchIntelligenceView);
+    await wrapper.find("button").trigger("click");
+    await flushPromises();
+    await wrapper.find('input[type="url"]').setValue("https://example.com/a");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Inspect URL")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Indexed");
+    expect(wrapper.text()).toContain("Google-selected canonical");
+    await wrapper
+      .findAll("button")
+      .filter((button) => button.text() === "Load report")[1]!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("https://example.com/sitemap.xml");
+  });
 });

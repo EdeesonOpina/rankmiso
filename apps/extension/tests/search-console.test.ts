@@ -98,4 +98,110 @@ describe("Search Console provider boundary", () => {
       "Check the network connection",
     );
   });
+  it("validates and extracts indexed URL observations without inventing missing data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            inspectionResult: {
+              indexStatusResult: {
+                coverageState: "Submitted and indexed",
+                lastCrawlTime: "2026-12-01T00:00:00Z",
+                googleCanonical: "https://example.com/a",
+                sitemap: ["https://example.com/sitemap.xml"],
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    const result = await inspectSearchUrl(
+      "token",
+      "sc-domain:example.com",
+      "https://example.com/a",
+    );
+    expect(result.coverageState).toBe("Submitted and indexed");
+    expect(result.userCanonical).toBeNull();
+    expect(result.sitemaps).toEqual(["https://example.com/sitemap.xml"]);
+  });
+
+  it("validates sitemap entries and retains large provider counts as strings", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            sitemap: [
+              { path: "https://example.com/map.xml", errors: "9007199254740993", isPending: false },
+            ],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            sitemap: [{ path: "https://example.com/map.xml", errors: "not-a-count" }],
+          }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    const maps = await listSearchSitemaps("token", "sc-domain:example.com");
+    expect(maps[0]).toMatchObject({ errors: "9007199254740993", warnings: null, isPending: false });
+    await expect(listSearchSitemaps("token", "sc-domain:example.com")).rejects.toThrow(
+      "invalid details",
+    );
+  });
+
+  it("rejects malformed inspection response shapes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ inspectionResult: { indexStatusResult: { sitemap: [3] } } }),
+          ),
+        ),
+    );
+    await expect(
+      inspectSearchUrl("token", "sc-domain:example.com", "https://example.com/a"),
+    ).rejects.toThrow("invalid inspection");
+  });
+  it("sends documented multi-value and branded filters without inventing Discover position", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ rows: [{ keys: ["2026-12-01"], position: 12 }] })),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    const query = {
+      startDate: "2026-11-01",
+      endDate: "2026-12-01",
+      type: "discover" as const,
+      scope: "overall" as const,
+      dimensions: ["date" as const],
+      countries: ["USA", "GBR"],
+      devices: ["MOBILE" as const, "DESKTOP" as const],
+      branded: "BRANDED" as const,
+    };
+    const rows = await querySearchAnalytics("token", "sc-domain:example.com", query);
+    expect(rows[0]?.position).toBeNull();
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body).dimensionFilterGroups).toEqual([
+      {
+        groupType: "and",
+        filterLists: [
+          { dimension: "country", expressions: ["USA", "GBR"] },
+          { dimension: "device", expressions: ["MOBILE", "DESKTOP"] },
+        ],
+        filters: [
+          { dimension: "brandedClassification", operator: "equals", expression: "BRANDED" },
+        ],
+      },
+    ]);
+    await expect(
+      querySearchAnalytics("token", "site", { ...query, countries: ["US"] }),
+    ).rejects.toThrow("Invalid country");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
 });

@@ -19,12 +19,34 @@ export interface AnalyticsRow {
   ctr: number | null;
   position: number | null;
 }
+export interface SearchInspection {
+  coverageState: string | null;
+  indexingState: string | null;
+  robotsTxtState: string | null;
+  pageFetchState: string | null;
+  lastCrawlTime: string | null;
+  googleCanonical: string | null;
+  userCanonical: string | null;
+  sitemaps: string[];
+}
+export interface SearchSitemap {
+  path: string;
+  lastSubmitted: string | null;
+  lastDownloaded: string | null;
+  isPending: boolean | null;
+  errors: string | null;
+  warnings: string | null;
+}
+
 export interface AnalyticsQuery {
   startDate: string;
   endDate: string;
   type: "web" | "webMultimodal" | "discover";
   scope: "overall" | "generativeAi";
   dimensions: Array<"date" | "page" | "query" | "country" | "device">;
+  countries?: string[];
+  devices?: Array<"DESKTOP" | "MOBILE" | "TABLET">;
+  branded?: "BRANDED" | "NON_BRANDED";
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -172,10 +194,40 @@ export async function querySearchAnalytics(
     (query.startDate < "2026-05-18" || query.dimensions.includes("query"))
   )
     throw new Error("Unsupported generative AI date or dimension.");
+  const { countries = [], devices = [], branded, ...parameters } = query;
+  if (
+    countries.length > 20 ||
+    countries.some((country) => !/^[A-Z]{3}$/.test(country)) ||
+    devices.length > 3 ||
+    devices.some((device) => !["DESKTOP", "MOBILE", "TABLET"].includes(device))
+  )
+    throw new Error("Invalid country or device filter.");
+  if (branded && (query.startDate < "2026-02-21" || query.scope === "generativeAi"))
+    throw new Error("Branded filtering is unavailable for this report.");
+  const filterLists = [
+    ...(countries.length ? [{ dimension: "country", expressions: [...new Set(countries)] }] : []),
+    ...(devices.length ? [{ dimension: "device", expressions: [...new Set(devices)] }] : []),
+  ];
+  const dimensionFilterGroups =
+    filterLists.length || branded
+      ? [
+          {
+            groupType: "and",
+            filterLists,
+            ...(branded
+              ? {
+                  filters: [
+                    { dimension: "brandedClassification", operator: "equals", expression: branded },
+                  ],
+                }
+              : {}),
+          },
+        ]
+      : undefined;
   const data = await request(
     token,
     `${WEBMASTERS}/sites/${encodeURIComponent(property)}/searchAnalytics/query`,
-    { ...query, rowLimit: 1000 },
+    { ...parameters, ...(dimensionFilterGroups ? { dimensionFilterGroups } : {}), rowLimit: 1000 },
   );
   if (!object(data) || (data.rows !== undefined && !Array.isArray(data.rows)))
     throw new SearchConsoleError("Search Console returned invalid analytics.");
@@ -192,24 +244,82 @@ export async function querySearchAnalytics(
         clicks: metric(row.clicks),
         impressions: metric(row.impressions),
         ctr: metric(row.ctr),
-        position: query.scope === "generativeAi" ? null : metric(row.position),
+        position:
+          query.scope === "generativeAi" || query.type === "discover" ? null : metric(row.position),
       },
     ];
   });
 }
 
-export async function listSearchSitemaps(token: string, property: string): Promise<unknown> {
+function optionalString(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string")
+    throw new SearchConsoleError("Search Console returned invalid details.");
+  return value;
+}
+function optionalCount(record: Record<string, unknown>, key: string): string | null {
+  const value = optionalString(record, key);
+  if (value !== null && !/^\d+$/.test(value))
+    throw new SearchConsoleError("Search Console returned invalid details.");
+  return value;
+}
+
+export async function listSearchSitemaps(
+  token: string,
+  property: string,
+): Promise<SearchSitemap[]> {
   if (!property || property.startsWith("sc-creator-profile:"))
     throw new Error("Sitemaps are unavailable for this property.");
-  return request(token, `${WEBMASTERS}/sites/${encodeURIComponent(property)}/sitemaps`);
+  const data = await request(token, `${WEBMASTERS}/sites/${encodeURIComponent(property)}/sitemaps`);
+  if (!object(data) || (data.sitemap !== undefined && !Array.isArray(data.sitemap)))
+    throw new SearchConsoleError("Search Console returned invalid sitemaps.");
+  return (data.sitemap ?? []).map((entry: unknown) => {
+    if (
+      !object(entry) ||
+      typeof entry.path !== "string" ||
+      (entry.isPending !== undefined && typeof entry.isPending !== "boolean")
+    )
+      throw new SearchConsoleError("Search Console returned invalid sitemaps.");
+    return {
+      path: entry.path,
+      lastSubmitted: optionalString(entry, "lastSubmitted"),
+      lastDownloaded: optionalString(entry, "lastDownloaded"),
+      isPending: typeof entry.isPending === "boolean" ? entry.isPending : null,
+      errors: optionalCount(entry, "errors"),
+      warnings: optionalCount(entry, "warnings"),
+    };
+  });
 }
 
 export async function inspectSearchUrl(
   token: string,
   property: string,
   url: string,
-): Promise<unknown> {
+): Promise<SearchInspection> {
   if (!propertyContainsUrl(property, url))
     throw new Error("The URL is not within the selected property.");
-  return request(token, INSPECTION, { inspectionUrl: url, siteUrl: property });
+  const data = await request(token, INSPECTION, { inspectionUrl: url, siteUrl: property });
+  if (!object(data) || !object(data.inspectionResult))
+    throw new SearchConsoleError("Search Console returned invalid inspection details.");
+  const result = data.inspectionResult.indexStatusResult;
+  if (result !== undefined && !object(result))
+    throw new SearchConsoleError("Search Console returned invalid inspection details.");
+  const index = result ?? {};
+  if (
+    index.sitemap !== undefined &&
+    (!Array.isArray(index.sitemap) ||
+      index.sitemap.some((item: unknown) => typeof item !== "string"))
+  )
+    throw new SearchConsoleError("Search Console returned invalid inspection details.");
+  return {
+    coverageState: optionalString(index, "coverageState"),
+    indexingState: optionalString(index, "indexingState"),
+    robotsTxtState: optionalString(index, "robotsTxtState"),
+    pageFetchState: optionalString(index, "pageFetchState"),
+    lastCrawlTime: optionalString(index, "lastCrawlTime"),
+    googleCanonical: optionalString(index, "googleCanonical"),
+    userCanonical: optionalString(index, "userCanonical"),
+    sitemaps: index.sitemap ?? [],
+  };
 }

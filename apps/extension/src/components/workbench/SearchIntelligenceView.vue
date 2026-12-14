@@ -16,6 +16,8 @@ import {
   type AnalyticsQuery,
   type AnalyticsRow,
   type SearchProperty,
+  type SearchInspection,
+  type SearchSitemap,
 } from "../../services/search-console";
 import PageHeading from "./PageHeading.vue";
 
@@ -26,14 +28,17 @@ const property = ref("");
 const busy = ref(false);
 const message = ref("");
 const rows = ref<AnalyticsRow[] | null>(null);
-const inspection = ref<unknown>(null);
-const sitemaps = ref<unknown>(null);
+const inspection = ref<SearchInspection | null>(null);
+const sitemaps = ref<SearchSitemap[] | null>(null);
 const inspectionUrl = ref("");
 const startDate = ref("2026-05-18");
 const endDate = ref(new Date().toISOString().slice(0, 10));
 const scope = ref<AnalyticsQuery["scope"]>("overall");
 const searchType = ref<AnalyticsQuery["type"]>("web");
 const dimension = ref<AnalyticsQuery["dimensions"][number]>("date");
+const countries = ref("");
+const branded = ref<"" | "BRANDED" | "NON_BRANDED">("");
+const devices = ref<Array<"DESKTOP" | "MOBILE" | "TABLET">>([]);
 const identity = !import.meta.env.FIREFOX
   ? (browser.identity as unknown as SearchConsoleIdentity | undefined)
   : undefined;
@@ -79,6 +84,9 @@ async function disconnect() {
 async function run(action: "analytics" | "inspect" | "sitemaps") {
   busy.value = true;
   message.value = "";
+  if (action === "analytics") rows.value = null;
+  if (action === "inspect") inspection.value = null;
+  if (action === "sitemaps") sitemaps.value = null;
   try {
     if (action === "analytics") {
       rows.value = await querySearchAnalytics(token.value, property.value, {
@@ -87,6 +95,12 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
         type: searchType.value,
         scope: scope.value,
         dimensions: [dimension.value],
+        countries: countries.value
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean),
+        devices: devices.value,
+        ...(branded.value && scope.value !== "generativeAi" ? { branded: branded.value } : {}),
       });
     } else if (action === "inspect")
       inspection.value = await inspectSearchUrl(token.value, property.value, inspectionUrl.value);
@@ -135,7 +149,8 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
         <fieldset>
           <legend>{{ t("searchIntelligence.performance") }}</legend>
           <label
-            >{{ t("searchIntelligence.start") }} <input v-model="startDate" type="date"
+            >{{ t("searchIntelligence.start") }}
+            <input v-model="startDate" type="date" :disabled="busy" @change="resetResults"
           /></label>
           <label
             >{{ t("searchIntelligence.end") }}
@@ -168,6 +183,35 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
               <option value="device">{{ t("searchIntelligence.device") }}</option>
             </select></label
           >
+          <label
+            >{{ t("searchIntelligence.countries") }}
+            <input v-model="countries" :disabled="busy" @change="resetResults"
+          /></label>
+          <label
+            >{{ t("searchIntelligence.branded") }}
+            <select
+              v-model="branded"
+              :disabled="busy || scope === 'generativeAi'"
+              @change="resetResults"
+            >
+              <option value="">{{ t("searchIntelligence.allQueries") }}</option>
+              <option value="BRANDED">{{ t("searchIntelligence.brandedOnly") }}</option>
+              <option value="NON_BRANDED">{{ t("searchIntelligence.nonBranded") }}</option>
+            </select></label
+          >
+          <fieldset>
+            <legend>{{ t("searchIntelligence.devices") }}</legend>
+            <label v-for="device in ['DESKTOP', 'MOBILE', 'TABLET'] as const" :key="device"
+              ><input
+                v-model="devices"
+                type="checkbox"
+                :value="device"
+                :disabled="busy"
+                @change="resetResults"
+              />
+              {{ device }}</label
+            >
+          </fieldset>
           <button type="button" :disabled="busy || !property" @click="run('analytics')">
             {{ t("searchIntelligence.load") }}
           </button>
@@ -181,7 +225,9 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
                   <th>{{ t("searchIntelligence.clicks") }}</th>
                   <th>{{ t("searchIntelligence.impressions") }}</th>
                   <th>CTR</th>
-                  <th v-if="scope !== 'generativeAi'">{{ t("searchIntelligence.position") }}</th>
+                  <th v-if="scope !== 'generativeAi' && searchType !== 'discover'">
+                    {{ t("searchIntelligence.position") }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -190,7 +236,9 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
                   <td>{{ row.clicks ?? "—" }}</td>
                   <td>{{ row.impressions ?? "—" }}</td>
                   <td>{{ row.ctr === null ? "—" : `${(row.ctr * 100).toFixed(2)}%` }}</td>
-                  <td v-if="scope !== 'generativeAi'">{{ row.position ?? "—" }}</td>
+                  <td v-if="scope !== 'generativeAi' && searchType !== 'discover'">
+                    {{ row.position ?? "—" }}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -200,11 +248,33 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
           <legend>{{ t("searchIntelligence.inspect") }}</legend>
           <p>{{ t("searchIntelligence.indexedOnly") }}</p>
           <label
-            >{{ t("searchIntelligence.url") }} <input v-model="inspectionUrl" type="url" /></label
+            >{{ t("searchIntelligence.url") }}
+            <input
+              v-model="inspectionUrl"
+              type="url"
+              :disabled="busy"
+              @input="inspection = null" /></label
           ><button type="button" :disabled="busy || !inspectionUrl" @click="run('inspect')">
             {{ t("searchIntelligence.inspect") }}
           </button>
-          <pre v-if="inspection">{{ JSON.stringify(inspection, null, 2) }}</pre>
+          <dl v-if="inspection" class="provider-details">
+            <dt>{{ t("searchIntelligence.coverage") }}</dt>
+            <dd>{{ inspection.coverageState ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.indexing") }}</dt>
+            <dd>{{ inspection.indexingState ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.robots") }}</dt>
+            <dd>{{ inspection.robotsTxtState ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.fetch") }}</dt>
+            <dd>{{ inspection.pageFetchState ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.lastCrawl") }}</dt>
+            <dd>{{ inspection.lastCrawlTime ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.googleCanonical") }}</dt>
+            <dd>{{ inspection.googleCanonical ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.userCanonical") }}</dt>
+            <dd>{{ inspection.userCanonical ?? "—" }}</dd>
+            <dt>{{ t("searchIntelligence.sitemaps") }}</dt>
+            <dd>{{ inspection.sitemaps.length ? inspection.sitemaps.join(", ") : "—" }}</dd>
+          </dl>
         </fieldset>
         <fieldset>
           <legend>{{ t("searchIntelligence.sitemaps") }}</legend>
@@ -215,7 +285,39 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
           >
             {{ t("searchIntelligence.load") }}
           </button>
-          <pre v-if="sitemaps">{{ JSON.stringify(sitemaps, null, 2) }}</pre>
+          <p v-if="sitemaps && !sitemaps.length">{{ t("searchIntelligence.noSitemaps") }}</p>
+          <div v-if="sitemaps?.length" class="search-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ t("searchIntelligence.sitemapPath") }}</th>
+                  <th>{{ t("searchIntelligence.submitted") }}</th>
+                  <th>{{ t("searchIntelligence.downloaded") }}</th>
+                  <th>{{ t("searchIntelligence.pending") }}</th>
+                  <th>{{ t("searchIntelligence.errors") }}</th>
+                  <th>{{ t("searchIntelligence.warnings") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="map in sitemaps" :key="map.path">
+                  <td>{{ map.path }}</td>
+                  <td>{{ map.lastSubmitted ?? "—" }}</td>
+                  <td>{{ map.lastDownloaded ?? "—" }}</td>
+                  <td>
+                    {{
+                      map.isPending === null
+                        ? "—"
+                        : map.isPending
+                          ? t("searchIntelligence.yes")
+                          : t("searchIntelligence.no")
+                    }}
+                  </td>
+                  <td>{{ map.errors ?? "—" }}</td>
+                  <td>{{ map.warnings ?? "—" }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </fieldset>
       </template>
     </section>
@@ -245,8 +347,10 @@ pre {
   max-width: 100%;
   overflow: auto;
 }
-pre {
-  white-space: pre-wrap;
+.provider-details {
   overflow-wrap: anywhere;
+}
+.provider-details dd {
+  margin: 0 0 8px;
 }
 </style>
