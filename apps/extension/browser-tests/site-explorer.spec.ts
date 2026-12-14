@@ -153,13 +153,23 @@ test("site explorer crawls one host, skips robots, and stops", async ({
     await issueSearch.fill("");
     await siteViews.getByRole("button", { name: "Links" }).click();
     await expect(report.getByText("Few incoming links observed")).toBeVisible();
+    const graphStart = Date.now();
     await siteViews.getByRole("button", { name: "Architecture" }).click();
     const architecture = report.getByRole("region", { name: "Site architecture" });
     await expect(
       architecture.getByRole("img", { name: /Observed internal-link graph/ }),
     ).toBeVisible();
+    console.info(
+      `Architecture view visible in ${Date.now() - graphStart} ms (small crawl fixture)`,
+    );
+    await expect(architecture.locator("path.architecture-edge").first()).toHaveAttribute(
+      "marker-end",
+      /architecture-arrow/,
+    );
     await architecture.getByLabel("Select page").selectOption(`${origin}/a.html`);
     await expect(architecture.getByText(/Observed click depth/)).toBeVisible();
+    await expect(architecture.locator("path.architecture-edge.incoming")).not.toHaveCount(0);
+    await expect(architecture.locator("path.architecture-edge.outgoing")).not.toHaveCount(0);
     const zoom = architecture.getByRole("button", { name: "Zoom in" });
     await zoom.focus();
     await report.keyboard.press("Enter");

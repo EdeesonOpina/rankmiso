@@ -151,4 +151,38 @@ describe("observed site architecture", () => {
     expect(graph.potentialOrphans).not.toContain(`${origin}/99`);
     expect(graph.nodes.find((node) => node.url === `${origin}/99`)?.incoming).toBe(100);
   });
+  it("excludes every supplied entry point from orphan and low-incoming suggestions", () => {
+    const graph = buildArchitecture(
+      session([page("/"), page("/extra", [], { fromSitemap: true })]),
+      [`${origin}/extra`],
+    );
+    expect(graph.nodes.find((node) => node.url === `${origin}/extra`)?.depth).toBe(0);
+    expect(graph.potentialOrphans).not.toContain(`${origin}/extra`);
+    expect(
+      graph.opportunities.some(
+        (item) => item.url === `${origin}/extra` && item.kind === "fewIncoming",
+      ),
+    ).toBe(false);
+  });
+
+  it("avoids interpreting conflicting or non-HTML canonicals as conclusive", () => {
+    const graph = buildArchitecture(
+      session([
+        page("/", ["/conflict", "/file", "/outside", "/self"]),
+        page("/conflict", [], { canonical: `${origin}/a`, canonicalCount: 2 }),
+        page("/file", [], { canonical: `${origin}/a`, nonHtml: true }),
+        page("/outside", [], { canonical: "https://other.test/page", canonicalCount: 1 }),
+        page("/self", [], { canonical: `${origin}/self`, canonicalCount: 1 }),
+      ]),
+    );
+    const findings = graph.opportunities.filter((item) => item.kind === "noncanonical");
+    expect(findings).toEqual([
+      {
+        kind: "noncanonical",
+        source: `${origin}/`,
+        url: `${origin}/outside`,
+        detail: "https://other.test/page",
+      },
+    ]);
+  });
 });

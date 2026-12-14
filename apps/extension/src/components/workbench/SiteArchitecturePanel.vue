@@ -59,6 +59,29 @@ const edges = computed(() =>
     (edge) => positions.value.has(edge.source) && positions.value.has(edge.target),
   ),
 );
+const edgeKeys = computed(
+  () => new Set(edges.value.map((edge) => `${edge.source}\0${edge.target}`)),
+);
+function edgePath(edge: { source: string; target: string }): string {
+  const from = positions.value.get(edge.source)!;
+  const to = positions.value.get(edge.target)!;
+  if (edge.source === edge.target)
+    return `M ${from.x + 6} ${from.y - 6} C ${from.x + 48} ${from.y - 54}, ${from.x - 48} ${from.y - 54}, ${from.x - 6} ${from.y - 6}`;
+  if (!edgeKeys.value.has(`${edge.target}\0${edge.source}`))
+    return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  return `M ${from.x} ${from.y} Q ${(from.x + to.x) / 2 - (dy / distance) * 25} ${(from.y + to.y) / 2 + (dx / distance) * 25} ${to.x} ${to.y}`;
+}
+function edgeDirection(edge: {
+  source: string;
+  target: string;
+}): "incoming" | "outgoing" | "other" {
+  if (selected.value && edge.source === selected.value) return "outgoing";
+  if (selected.value && edge.target === selected.value) return "incoming";
+  return "other";
+}
 const selectedNode = computed(() => graph.value.nodes.find((node) => node.url === selected.value));
 const selectedPage = computed(() =>
   props.session.pages.find((page) => (page.finalUrl || page.url) === selected.value),
@@ -118,8 +141,9 @@ function move(event: PointerEvent) {
       </button>
     </div>
     <p v-if="!visible.length">{{ t("site.architecture.noMatches") }}</p>
+    <p>{{ t("site.architecture.directionLegend") }}</p>
     <svg
-      v-else
+      v-if="visible.length"
       viewBox="0 0 800 480"
       class="architecture-graph"
       role="img"
@@ -129,17 +153,31 @@ function move(event: PointerEvent) {
       @pointerup="dragging = null"
       @pointercancel="dragging = null"
     >
+      <defs>
+        <marker
+          v-for="direction in ['other', 'incoming', 'outgoing'] as const"
+          :id="`architecture-arrow-${direction}`"
+          :key="direction"
+          markerWidth="8"
+          markerHeight="8"
+          refX="18"
+          refY="4"
+          orient="auto"
+          markerUnits="userSpaceOnUse"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 Z" :class="`marker-${direction}`" />
+        </marker>
+      </defs>
       <g
         :transform="`translate(${pan.x} ${pan.y}) translate(400 240) scale(${zoom}) translate(-400 -240)`"
       >
-        <line
+        <path
           v-for="edge in edges"
-          :key="edge.source + edge.target"
-          :x1="positions.get(edge.source)?.x"
-          :y1="positions.get(edge.source)?.y"
-          :x2="positions.get(edge.target)?.x"
-          :y2="positions.get(edge.target)?.y"
-          :class="{ related: selected && (edge.source === selected || edge.target === selected) }"
+          :key="`${edge.source}\0${edge.target}`"
+          class="architecture-edge"
+          :class="edgeDirection(edge)"
+          :d="edgePath(edge)"
+          :marker-end="`url(#architecture-arrow-${edgeDirection(edge)})`"
         />
         <g
           v-for="node in visible"
@@ -206,7 +244,10 @@ function move(event: PointerEvent) {
       <ul>
         <li
           v-for="edge in graph.edges.filter((e) => e.source === selected || e.target === selected)"
-          :key="edge.source + edge.target"
+          :key="`${edge.source}\0${edge.target}`"
+          :aria-label="
+            t('site.architecture.edgeLabel', { source: edge.source, target: edge.target })
+          "
         >
           {{ edge.source }} → {{ edge.target }}
         </li>
@@ -240,14 +281,29 @@ function move(event: PointerEvent) {
   margin: 16px 0;
   touch-action: none;
 }
-.architecture-graph line {
+.architecture-edge {
+  fill: none;
   stroke: var(--muted-foreground);
-  opacity: 0.25;
+  opacity: 0.4;
 }
-.architecture-graph line.related {
+.architecture-edge.incoming {
+  stroke: var(--info);
+  opacity: 1;
+  stroke-width: 2;
+}
+.architecture-edge.outgoing {
   stroke: var(--primary);
   opacity: 1;
   stroke-width: 2;
+}
+.marker-other {
+  fill: var(--muted-foreground);
+}
+.marker-incoming {
+  fill: var(--info);
+}
+.marker-outgoing {
+  fill: var(--primary);
 }
 .architecture-graph circle {
   fill: var(--primary);

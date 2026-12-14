@@ -54,4 +54,42 @@ describe("Site Architecture panel", () => {
       .trigger("click");
     expect(wrapper.find("svg > g").attributes("transform")).toContain("translate(40 0)");
   });
+  it("shows arrows for one-way, reciprocal, and self links and distinguishes direction on selection", async () => {
+    const origin = "https://example.test";
+    const page = (path: string, links: string[]) =>
+      ({
+        url: `${origin}${path}`,
+        finalUrl: `${origin}${path}`,
+        status: 200,
+        analyzed: true,
+        error: "",
+        skipped: "",
+        internalLinks: links.map((link) => `${origin}${link}`),
+        canonical: "",
+        fromSitemap: false,
+      }) as CrawlPage;
+    const session = {
+      origin,
+      startUrl: `${origin}/`,
+      status: "complete",
+      partial: false,
+      pages: [page("/", ["/a", "/"]), page("/a", ["/"])],
+    } as CrawlSession;
+    const wrapper = mount(SiteArchitecturePanel, { props: { session } });
+    const paths = wrapper.findAll("path.architecture-edge");
+    expect(paths).toHaveLength(3);
+    expect(
+      paths.every((path) => path.attributes("marker-end") === "url(#architecture-arrow-other)"),
+    ).toBe(true);
+    expect(paths.filter((path) => (path.attributes("d") ?? "").includes(" Q "))).toHaveLength(2);
+    expect(paths.some((path) => (path.attributes("d") ?? "").includes(" C "))).toBe(true);
+    await wrapper.findAll("select")[1]!.setValue(`${origin}/`);
+    expect(wrapper.findAll("path.architecture-edge.outgoing")).toHaveLength(2);
+    expect(wrapper.findAll("path.architecture-edge.incoming")).toHaveLength(1);
+    expect(
+      wrapper
+        .findAll("li[aria-label]")
+        .some((item) => item.attributes("aria-label") === `From ${origin}/a to ${origin}/`),
+    ).toBe(true);
+  });
 });

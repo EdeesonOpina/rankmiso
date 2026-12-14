@@ -105,7 +105,11 @@ export function buildArchitecture(
           observedTargets.add(target);
           observedCounts.set(target, (observedCounts.get(target) ?? 0) + 1);
         }
-        const canonical = targetPage.canonical ? crawlUrl(targetPage.canonical, target) : null;
+        // A single extracted canonical is not decisive when declarations conflict.
+        const canonical =
+          !targetPage.nonHtml && (targetPage.canonicalCount ?? 1) <= 1 && targetPage.canonical
+            ? crawlUrl(targetPage.canonical, target)
+            : null;
         if (canonical && canonical !== target)
           addOpportunity({ kind: "noncanonical", source, url: target, detail: canonical });
       }
@@ -131,6 +135,7 @@ export function buildArchitecture(
       queue.push(url);
     }
   }
+  const entryNodes = new Set(queue);
   for (let i = 0; i < queue.length; i++) {
     const source = queue[i]!;
     for (const target of outgoing.get(source) ?? []) {
@@ -148,18 +153,17 @@ export function buildArchitecture(
       outgoing: observedOutgoing.get(url) ?? 0,
     };
   });
-  const entry =
-    identities.get(crawlUrl(session.startUrl, session.origin) ?? "") ?? session.startUrl;
   const potentialOrphans = nodes
     .filter(
-      (node) => sitemapPages.has(node.url) && node.url !== entry && !observedIncoming.has(node.url),
+      (node) =>
+        sitemapPages.has(node.url) && !entryNodes.has(node.url) && !observedIncoming.has(node.url),
     )
     .map((node) => node.url);
   for (const node of nodes) {
     if (node.depth !== null && node.depth >= 4)
       addOpportunity({ kind: "deep", url: node.url, detail: String(node.depth) });
     const count = observedCounts.get(node.url) ?? 0;
-    if (node.url !== entry && count <= 1)
+    if (!entryNodes.has(node.url) && count <= 1)
       addOpportunity({ kind: "fewIncoming", url: node.url, detail: String(count) });
   }
   for (const url of potentialOrphans) addOpportunity({ kind: "sitemapCandidate", url });

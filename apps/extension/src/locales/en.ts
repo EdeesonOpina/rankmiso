@@ -1332,6 +1332,9 @@ export const messages = {
   "site.architecture.noMatches": "No pages match these filters.",
   "site.architecture.graph":
     "Observed internal-link graph; use the page selector for keyboard navigation.",
+  "site.architecture.directionLegend":
+    "Arrows show link direction. Selected pages highlight incoming links in blue and outgoing links in red.",
+  "site.architecture.edgeLabel": "From {source} to {target}",
   "site.architecture.select": "Select page",
   "site.architecture.choose": "Choose a page",
   "site.architecture.depth": "Observed click depth",
