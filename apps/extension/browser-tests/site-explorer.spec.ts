@@ -153,6 +153,32 @@ test("site explorer crawls one host, skips robots, and stops", async ({
     await issueSearch.fill("");
     await siteViews.getByRole("button", { name: "Links" }).click();
     await expect(report.getByText("Few incoming links observed")).toBeVisible();
+    await siteViews.getByRole("button", { name: "Architecture" }).click();
+    const architecture = report.getByRole("region", { name: "Site architecture" });
+    await expect(
+      architecture.getByRole("img", { name: /Observed internal-link graph/ }),
+    ).toBeVisible();
+    await architecture.getByLabel("Select page").selectOption(`${origin}/a.html`);
+    await expect(architecture.getByText(/Observed click depth/)).toBeVisible();
+    const zoom = architecture.getByRole("button", { name: "Zoom in" });
+    await zoom.focus();
+    await report.keyboard.press("Enter");
+    await expect(architecture.locator("svg > g")).toHaveAttribute("transform", /scale\(1\.25\)/);
+    const pan = architecture.getByRole("button", { name: "Pan right" });
+    await pan.focus();
+    await report.keyboard.press("Enter");
+    await expect(architecture.locator("svg > g")).toHaveAttribute(
+      "transform",
+      /translate\(-40 0\)/,
+    );
+    await report.getByRole("button", { name: "Use dark theme" }).click();
+    await expect(
+      architecture.getByRole("img", { name: /Observed internal-link graph/ }),
+    ).toBeVisible();
+    await report.getByRole("button", { name: "Use light theme" }).click();
+    await architecture.getByLabel("Search URLs").fill("a.html");
+    await expect(architecture.locator('svg g[role="button"]')).toHaveCount(1);
+    await architecture.getByLabel("Search URLs").fill("");
     await siteViews.getByRole("button", { name: "Pages" }).click();
     await report.getByLabel("Search pages").fill("a.html");
     await report.getByRole("button", { name: `${origin}/a.html` }).click();
@@ -181,9 +207,9 @@ test("site explorer crawls one host, skips robots, and stops", async ({
       ),
     ).toBeVisible();
     await expect(report.getByText(/pages with incomplete link data/)).toHaveCount(0);
-    for (const view of ["Overview", "Issues", "Pages", "Links", "Compare"]) {
+    for (const view of ["Overview", "Issues", "Pages", "Links", "Architecture", "Compare"]) {
       await siteViews.getByRole("button", { name: view }).click();
-      for (const width of [390, 768, 1024, 1440]) {
+      for (const width of [350, 390, 768, 1024, 1440]) {
         await report.setViewportSize({ width, height: 900 });
         expect(
           await report.evaluate(
