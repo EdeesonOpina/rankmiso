@@ -1,4 +1,4 @@
-import type { CrawlSession } from "./site-crawl";
+import { crawlUrl, type CrawlSession } from "./site-crawl";
 import { pageIdentity, resolvedAnalyzedPages } from "./site-analysis";
 
 const MAX_NODES = 100;
@@ -15,6 +15,7 @@ export interface ArchitectureGraph {
   nodes: ArchitectureNode[];
   edges: Array<{ source: string; target: string }>;
   incomplete: boolean;
+  potentialOrphans: string[];
 }
 
 /** Analyze only observed, successfully analyzed pages; never request more data. */
@@ -24,7 +25,15 @@ export function buildArchitecture(
 ): ArchitectureGraph {
   const resolved = resolvedAnalyzedPages(session);
   const pages = resolved.pages.slice(0, MAX_NODES);
-  const byUrl = new Map(pages.map((page) => [pageIdentity(page), page]));
+  const byUrl = new Map(
+    pages.map((page) => [crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page), page]),
+  );
+  const identities = new Map<string, string>();
+  for (const [alias, target] of resolved.identityByUrl) {
+    const normalizedAlias = crawlUrl(alias, session.origin);
+    const normalizedTarget = crawlUrl(target, session.origin);
+    if (normalizedAlias && normalizedTarget) identities.set(normalizedAlias, normalizedTarget);
+  }
   const edges: ArchitectureGraph["edges"] = [];
   const outgoing = new Map<string, Set<string>>();
   const incoming = new Map<string, number>();
@@ -38,12 +47,20 @@ export function buildArchitecture(
         !!page.error || !!page.skipped || page.analyzed === false || !!page.internalLinksTruncated,
     );
 
+  const normalizedLinks = new Map<string, string | null>();
   for (const page of pages) {
-    const source = pageIdentity(page);
+    const source = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
     const targets = new Set<string>();
     outgoing.set(source, targets);
     for (const url of page.internalLinks) {
-      const target = resolved.identityByUrl.get(url) ?? url;
+      const cacheKey = url.startsWith("/") ? `${source}\0${url}` : url;
+      let normalized = normalizedLinks.get(cacheKey);
+      if (normalized === undefined) {
+        normalized = crawlUrl(url, source);
+        normalizedLinks.set(cacheKey, normalized);
+      }
+      if (!normalized) continue;
+      const target = identities.get(normalized) ?? normalized;
       if (!byUrl.has(target) || targets.has(target)) continue;
       if (edges.length >= MAX_EDGES) {
         incomplete = true;
@@ -58,7 +75,9 @@ export function buildArchitecture(
   const depths = new Map<string, number>();
   const queue: string[] = [];
   for (const entry of [session.startUrl, ...entryPoints]) {
-    const url = resolved.identityByUrl.get(entry) ?? entry;
+    const normalized = crawlUrl(entry, session.origin);
+    if (!normalized) continue;
+    const url = identities.get(normalized) ?? normalized;
     if (byUrl.has(url) && !depths.has(url)) {
       depths.set(url, 0);
       queue.push(url);
@@ -74,7 +93,7 @@ export function buildArchitecture(
   }
   return {
     nodes: pages.map((page) => {
-      const url = pageIdentity(page);
+      const url = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
       return {
         url,
         depth: depths.get(url) ?? null,
@@ -84,5 +103,17 @@ export function buildArchitecture(
     }),
     edges,
     incomplete,
+    potentialOrphans: pages
+      .filter((page) => {
+        const url = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
+        return (
+          page.fromSitemap &&
+          url !==
+            (identities.get(crawlUrl(session.startUrl, session.origin) ?? "") ??
+              session.startUrl) &&
+          !incoming.has(url)
+        );
+      })
+      .map((page) => crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page)),
   };
 }

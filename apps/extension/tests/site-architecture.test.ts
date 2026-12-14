@@ -19,6 +19,7 @@ function page(path: string, links: string[] = [], overrides: Partial<CrawlPage> 
 function session(pages: CrawlPage[], overrides: Partial<CrawlSession> = {}): CrawlSession {
   return {
     pages,
+    origin,
     startUrl: `${origin}/`,
     status: "complete",
     partial: false,
@@ -69,6 +70,25 @@ describe("observed site architecture", () => {
     const graph = buildArchitecture(session(pages));
     expect(graph.nodes).toHaveLength(100);
     expect(graph.edges).toHaveLength(5000);
+    expect(graph.incomplete).toBe(true);
+  });
+  it("normalizes fragment links while retaining distinct query strings", () => {
+    const graph = buildArchitecture(
+      session([
+        page("/", ["/a?x=1#part", "/a?x=2", "/a?x=1#other"]),
+        page("/a?x=1"),
+        page("/a?x=2"),
+      ]),
+    );
+    expect(graph.edges).toHaveLength(2);
+    expect(graph.nodes.slice(1).map((node) => node.depth)).toEqual([1, 1]);
+  });
+
+  it("labels sitemap pages with no observed incoming link as candidates", () => {
+    const graph = buildArchitecture(
+      session([page("/"), page("/candidate", [], { fromSitemap: true })], { partial: true }),
+    );
+    expect(graph.potentialOrphans).toEqual([`${origin}/candidate`]);
     expect(graph.incomplete).toBe(true);
   });
 });
