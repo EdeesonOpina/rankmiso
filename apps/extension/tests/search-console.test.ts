@@ -207,6 +207,12 @@ describe("Search Console provider boundary", () => {
       querySearchAnalytics("token", "site", { ...query, countries: ["US"] }),
     ).rejects.toThrow("Invalid country");
     await expect(
+      querySearchAnalytics("token", "site", { ...query, branded: "invalid" as never }),
+    ).rejects.toThrow("Invalid Search Console filter");
+    await expect(
+      querySearchAnalytics("token", "site", { ...query, countries: "USA" as never }),
+    ).rejects.toThrow("Invalid Search Console filter");
+    await expect(
       querySearchAnalytics("token", "site", { ...query, type: "discover" }),
     ).rejects.toThrow("not supported for Discover");
     expect(fetcher).toHaveBeenCalledOnce();

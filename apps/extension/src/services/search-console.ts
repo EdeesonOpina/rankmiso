@@ -240,6 +240,12 @@ export async function querySearchAnalytics(
     throw new Error("Unsupported generative AI date or dimension.");
   const { countries = [], devices = [], branded, ...parameters } = query;
   if (
+    !Array.isArray(countries) ||
+    !Array.isArray(devices) ||
+    (branded !== undefined && branded !== "BRANDED" && branded !== "NON_BRANDED")
+  )
+    throw new Error("Invalid Search Console filter configuration.");
+  if (
     query.type === "discover" &&
     (query.dimensions.includes("query") ||
       query.dimensions.includes("device") ||
