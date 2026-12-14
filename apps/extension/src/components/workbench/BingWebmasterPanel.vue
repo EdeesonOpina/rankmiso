@@ -17,12 +17,14 @@ const message = ref("");
 const observations = ref<BingObservation[] | null>(null);
 const kind = ref<"traffic" | "queries" | "pages" | "crawl">("traffic");
 let client: ReturnType<typeof createBingWebmasterClient> | null = null;
+let disposed = false;
 async function connect() {
   if (!input.value.trim()) return;
   busy.value = true;
   message.value = "";
   try {
     const allowed = await browser.permissions.request({ origins: ["https://ssl.bing.com/*"] });
+    if (disposed) return;
     if (!allowed) {
       message.value = t("bing.permissionDenied");
       return;
@@ -30,14 +32,16 @@ async function connect() {
     client = createBingWebmasterClient(input.value);
     input.value = "";
     sites.value = await client.discoverSites();
+    if (disposed) return;
     selected.value = sites.value[0]?.url ?? "";
     connected.value = true;
     if (!sites.value.length) message.value = t("bing.noSites");
   } catch (error) {
+    const providerFailure = client !== null;
     client?.disconnect();
     client = null;
     input.value = "";
-    message.value = error instanceof Error ? error.message : t("bing.error");
+    message.value = providerFailure && error instanceof Error ? error.message : t("bing.error");
   } finally {
     busy.value = false;
   }
@@ -65,7 +69,12 @@ async function load() {
     busy.value = false;
   }
 }
-onUnmounted(() => client?.disconnect());
+onUnmounted(() => {
+  disposed = true;
+  input.value = "";
+  client?.disconnect();
+  client = null;
+});
 </script>
 <template>
   <section class="sx-panel bing-panel" aria-labelledby="bing-heading">

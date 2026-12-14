@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBingWebmasterClient } from "../src/services/bing-webmaster";
+import { bingDate, createBingWebmasterClient } from "../src/services/bing-webmaster";
 afterEach(() => vi.unstubAllGlobals());
 describe("Bing Webmaster request boundary", () => {
   it("uses only verified properties and documented endpoints, then clears the session key", async () => {
@@ -65,5 +65,73 @@ describe("Bing Webmaster request boundary", () => {
         ),
     );
     await expect(createBingWebmasterClient("key").discoverSites()).rejects.toThrow("invalid sites");
+  });
+  it("formats Bing JSON epoch dates in UTC and rejects invalid dates", () => {
+    expect(bingDate("/Date(1316156400000-0700)/")).toBe("2011-09-16T07:00:00.000Z");
+    expect(bingDate(null)).toBeNull();
+    expect(() => bingDate("not-a-date")).toThrow("invalid date");
+  });
+
+  it.each([400, 401, 403, 429])(
+    "handles HTTP %i without exposing the provider body",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response("secret key in provider response", { status })),
+      );
+      const client = createBingWebmasterClient("private-key");
+      try {
+        await client.discoverSites();
+        throw new Error("expected failure");
+      } catch (error) {
+        expect(String(error)).not.toContain("private-key");
+        expect(String(error)).not.toContain("secret key in provider response");
+        expect(String(error)).toContain(status === 429 ? "rate limit" : "rejected");
+      }
+    },
+  );
+
+  it("invalidates in-flight discovery on disconnect even if fetch ignores cancellation", async () => {
+    let resolve!: (value: Response) => void;
+    const fetcher = vi.fn((url: string, options: RequestInit) => {
+      expect(new URL(url).origin).toBe("https://ssl.bing.com");
+      expect(options.redirect).toBe("error");
+      return new Promise<Response>((done) => {
+        resolve = done;
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const client = createBingWebmasterClient("private-key");
+    const pending = client.discoverSites();
+    const signal = fetcher.mock.calls[0]![1]!.signal as AbortSignal;
+    client.disconnect();
+    expect(signal.aborted).toBe(true);
+    resolve(
+      new Response(JSON.stringify({ d: [{ Url: "https://example.com/", IsVerified: true }] })),
+    );
+    await expect(pending).rejects.toThrow("disconnected");
+    await expect(client.observations("https://example.com/", "traffic")).rejects.toThrow(
+      "verified",
+    );
+  });
+  it("times out a stalled request without exposing its URL", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string, options: RequestInit) => {
+          expect(new URL(url).origin).toBe("https://ssl.bing.com");
+          return new Promise<Response>((_resolve, reject) =>
+            options.signal!.addEventListener("abort", () => reject(new Error("private-key"))),
+          );
+        }),
+      );
+      const pending = createBingWebmasterClient("private-key").discoverSites();
+      const check = expect(pending).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(15_000);
+      await check;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

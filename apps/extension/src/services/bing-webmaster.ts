@@ -30,6 +30,17 @@ function nullableNumber(value: unknown): number | null {
     throw new BingError("Bing returned invalid data.");
   return value;
 }
+/** Bing JSON dates encode milliseconds since the Unix epoch; show the instant in UTC. */
+export function bingDate(value: unknown): string | null {
+  const text = nullableString(value);
+  if (text === null) return null;
+  const match = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(text);
+  if (!match) throw new BingError("Bing returned an invalid date.");
+  const time = Number(match[1]);
+  if (!Number.isSafeInteger(time) || !Number.isFinite(new Date(time).getTime()))
+    throw new BingError("Bing returned an invalid date.");
+  return new Date(time).toISOString();
+}
 async function readJson(response: Response): Promise<unknown> {
   if (!response.body) throw new BingError("Bing returned an empty response.");
   const reader = response.body.getReader();
@@ -61,6 +72,8 @@ async function readJson(response: Response): Promise<unknown> {
 export function createBingWebmasterClient(apiKey: string) {
   let key = apiKey.trim();
   let sites: string[] = [];
+  let generation = 0;
+  const pending = new Set<AbortController>();
   async function request(method: Method, site?: string): Promise<unknown[]> {
     if (!key) throw new BingError("Bing is not connected.");
     if (site && !sites.includes(site)) throw new BingError("Select a verified Bing site first.");
@@ -68,6 +81,8 @@ export function createBingWebmasterClient(apiKey: string) {
     url.searchParams.set("apikey", key);
     if (site) url.searchParams.set("siteUrl", site);
     const controller = new AbortController();
+    const requestGeneration = generation;
+    pending.add(controller);
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const response = await fetch(url.href, {
@@ -80,19 +95,25 @@ export function createBingWebmasterClient(apiKey: string) {
       if (!response.ok) {
         if (response.status === 429)
           throw new BingError("Bing rate limit reached. Try again later.");
-        if (response.status === 401 || response.status === 403)
-          throw new BingError("Bing denied access. Check your API key and site permissions.");
+        if (response.status === 400 || response.status === 401 || response.status === 403)
+          throw new BingError(
+            "Bing rejected the request. Check your API key and site permissions.",
+          );
         throw new BingError(`Bing request failed (HTTP ${response.status}).`);
       }
       const data = await readJson(response);
+      if (requestGeneration !== generation) throw new BingError("Bing session was disconnected.");
       if (!object(data) || !Array.isArray(data.d))
         throw new BingError("Bing returned invalid data.");
       return data.d;
     } catch (error) {
+      if (requestGeneration !== generation) throw new BingError("Bing session was disconnected.");
       if (error instanceof BingError) throw error;
+      if (controller.signal.aborted) throw new BingError("Bing request timed out.");
       throw new BingError("Bing request failed. Check your connection or API key.");
     } finally {
       clearTimeout(timeout);
+      pending.delete(controller);
     }
   }
   return {
@@ -134,7 +155,7 @@ export function createBingWebmasterClient(apiKey: string) {
       return (await request(method[kind], site)).map((entry) => {
         if (!object(entry)) throw new BingError("Bing returned invalid data.");
         return {
-          date: nullableString(entry.Date),
+          date: bingDate(entry.Date),
           label: nullableString(entry.Query),
           clicks: nullableNumber(entry.Clicks),
           impressions: nullableNumber(entry.Impressions),
@@ -146,6 +167,9 @@ export function createBingWebmasterClient(apiKey: string) {
     disconnect() {
       key = "";
       sites = [];
+      generation++;
+      for (const controller of pending) controller.abort();
+      pending.clear();
     },
   };
 }

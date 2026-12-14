@@ -1225,7 +1225,7 @@ export const messages = {
   "bing.crawl": "Crawl statistics",
   "bing.load": "Load Bing report",
   "bing.noRows": "Bing returned no rows for this report.",
-  "bing.date": "Date reported by Bing",
+  "bing.date": "Date reported by Bing (UTC)",
   "bing.label": "Query or page",
   "bing.clicks": "Clicks",
   "bing.impressions": "Impressions",
