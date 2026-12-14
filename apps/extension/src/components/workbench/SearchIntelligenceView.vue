@@ -22,6 +22,7 @@ import {
   type SearchSitemap,
 } from "../../services/search-console";
 import PageHeading from "./PageHeading.vue";
+import BingWebmasterPanel from "./BingWebmasterPanel.vue";
 
 const { t } = useI18n();
 const token = ref("");
@@ -423,6 +424,7 @@ async function run(action: "analytics" | "compare" | "inspect" | "sitemaps") {
         </fieldset>
       </template>
     </section>
+    <BingWebmasterPanel />
   </div>
 </template>
 <style scoped>
