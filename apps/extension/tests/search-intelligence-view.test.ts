@@ -25,6 +25,7 @@ vi.mock("../src/services/search-console", async (importOriginal) => ({
   listSearchSitemaps: harness.sitemaps,
 }));
 import SearchIntelligenceView from "../src/components/workbench/SearchIntelligenceView.vue";
+import { SearchConsoleError } from "../src/services/search-console";
 
 describe("Search Intelligence", () => {
   beforeEach(() => {
@@ -105,5 +106,54 @@ describe("Search Intelligence", () => {
       .trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("https://example.com/sitemap.xml");
+  });
+  it("compares two ungrouped provider aggregates without summing report rows", async () => {
+    const wrapper = mount(SearchIntelligenceView);
+    await wrapper.find("button").trigger("click");
+    await flushPromises();
+    const dates = wrapper.findAll('input[type="date"]');
+    await dates[0]!.setValue("2026-06-01");
+    await dates[1]!.setValue("2026-06-03");
+    harness.query.mockResolvedValueOnce([
+      { keys: [], clicks: 10, impressions: 100, ctr: 0.1, position: 3 },
+    ]);
+    harness.query.mockResolvedValueOnce([]);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Compare previous period")!
+      .trigger("click");
+    await flushPromises();
+    expect(harness.query).toHaveBeenCalledTimes(2);
+    expect(harness.query.mock.calls[0]![2]).toMatchObject({
+      startDate: "2026-06-01",
+      endDate: "2026-06-03",
+      dimensions: [],
+    });
+    expect(harness.query.mock.calls[1]![2]).toMatchObject({
+      startDate: "2026-05-29",
+      endDate: "2026-05-31",
+      dimensions: [],
+    });
+    expect(wrapper.text()).toContain("Previous period: 2026-05-29 to 2026-05-31");
+    expect(wrapper.text()).toContain("10.00%");
+  });
+  it("disconnects a locally expired token and asks the user to reconnect", async () => {
+    const wrapper = mount(SearchIntelligenceView);
+    await wrapper.find("button").trigger("click");
+    await flushPromises();
+    harness.query.mockRejectedValueOnce(
+      new SearchConsoleError(
+        "Search Console authorization expired or was revoked.",
+        "unauthorized",
+      ),
+    );
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Load report")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("authorization expired or was revoked");
+    expect(wrapper.text()).toContain("Connect Google");
+    expect(harness.identity.removeCachedAuthToken).toHaveBeenCalledWith({ token: "private" });
   });
 });

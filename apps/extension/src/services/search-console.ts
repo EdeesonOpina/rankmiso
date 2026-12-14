@@ -5,7 +5,14 @@ const INSPECTION = "https://searchconsole.googleapis.com/v1/urlInspection/index:
 const MAX_RESPONSE_BYTES = 1_000_000;
 const TIMEOUT_MS = 15_000;
 
-class SearchConsoleError extends Error {}
+export class SearchConsoleError extends Error {
+  constructor(
+    message: string,
+    readonly code: "unauthorized" | "other" = "other",
+  ) {
+    super(message);
+  }
+}
 
 export interface SearchProperty {
   siteUrl: string;
@@ -53,12 +60,36 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function metric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    throw new SearchConsoleError("Search Console returned invalid analytics.");
+  return value;
 }
 function dateValid(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** Equal-length calendar period immediately preceding an inclusive date range. */
+export function previousSearchPeriod(
+  startDate: string,
+  endDate: string,
+): { startDate: string; endDate: string } {
+  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate)
+    throw new Error("Invalid Search Console query dates or property.");
+  const day = 86_400_000;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  const previousEnd = start - day;
+  const previousStart = previousEnd - (end - start);
+  const format = (value: number) => new Date(value).toISOString().slice(0, 10);
+  if (
+    !Number.isFinite(new Date(previousStart).getTime()) ||
+    previousStart < Date.parse("0001-01-01T00:00:00Z")
+  )
+    throw new Error("The previous period is outside the supported date range.");
+  return { startDate: format(previousStart), endDate: format(previousEnd) };
 }
 
 /** URL Inspection does not accept platform properties. Domain matching requires a hostname boundary. */
@@ -132,7 +163,10 @@ async function request(token: string, url: string, body?: object): Promise<unkno
     });
     if (!response.ok) {
       if (response.status === 401)
-        throw new SearchConsoleError("Search Console authorization expired or was revoked.");
+        throw new SearchConsoleError(
+          "Search Console authorization expired or was revoked.",
+          "unauthorized",
+        );
       if (response.status === 403)
         throw new SearchConsoleError("Search Console denied access or the quota was exceeded.");
       if (response.status === 429)
@@ -152,28 +186,28 @@ export async function listSearchProperties(token: string): Promise<SearchPropert
   const data = await request(token, `${WEBMASTERS}/sites`);
   if (!object(data) || (data.siteEntry !== undefined && !Array.isArray(data.siteEntry)))
     throw new SearchConsoleError("Search Console returned invalid properties.");
-  return (data.siteEntry ?? []).flatMap((entry: unknown) => {
+  return (data.siteEntry ?? []).map((entry: unknown) => {
     if (
       !object(entry) ||
       typeof entry.siteUrl !== "string" ||
-      typeof entry.permissionLevel !== "string"
+      typeof entry.permissionLevel !== "string" ||
+      !entry.siteUrl ||
+      (entry.platformProperty !== undefined && !object(entry.platformProperty))
     )
-      return [];
+      throw new SearchConsoleError("Search Console returned invalid properties.");
     const platform = object(entry.platformProperty) ? entry.platformProperty : undefined;
-    return [
-      {
-        siteUrl: entry.siteUrl,
-        permissionLevel: entry.permissionLevel,
-        ...(platform
-          ? {
-              platformProperty: {
-                ...(typeof platform.platform === "string" ? { platform: platform.platform } : {}),
-                ...(typeof platform.handle === "string" ? { handle: platform.handle } : {}),
-              },
-            }
-          : {}),
-      },
-    ];
+    return {
+      siteUrl: entry.siteUrl,
+      permissionLevel: entry.permissionLevel,
+      ...(platform
+        ? {
+            platformProperty: {
+              ...(typeof platform.platform === "string" ? { platform: platform.platform } : {}),
+              ...(typeof platform.handle === "string" ? { handle: platform.handle } : {}),
+            },
+          }
+        : {}),
+    };
   });
 }
 
@@ -189,6 +223,16 @@ export async function querySearchAnalytics(
     query.startDate > query.endDate
   )
     throw new Error("Invalid Search Console query dates or property.");
+  if (
+    !(["overall", "generativeAi"] as string[]).includes(query.scope) ||
+    !(["web", "webMultimodal", "discover"] as string[]).includes(query.type) ||
+    !Array.isArray(query.dimensions) ||
+    new Set(query.dimensions).size !== query.dimensions.length ||
+    query.dimensions.some(
+      (dimension) => !["date", "page", "query", "country", "device"].includes(dimension),
+    )
+  )
+    throw new Error("Unsupported Search Console report configuration.");
   if (
     query.scope === "generativeAi" &&
     (query.startDate < "2026-05-18" || query.dimensions.includes("query"))
@@ -231,23 +275,29 @@ export async function querySearchAnalytics(
   );
   if (!object(data) || (data.rows !== undefined && !Array.isArray(data.rows)))
     throw new SearchConsoleError("Search Console returned invalid analytics.");
-  return (data.rows ?? []).flatMap((row: unknown) => {
+  if (!query.dimensions.length && (data.rows ?? []).length > 1)
+    throw new SearchConsoleError("Search Console returned invalid analytics.");
+  return (data.rows ?? []).map((row: unknown) => {
     if (
       !object(row) ||
       (row.keys !== undefined &&
-        (!Array.isArray(row.keys) || row.keys.some((key: unknown) => typeof key !== "string")))
+        (!Array.isArray(row.keys) || row.keys.some((key: unknown) => typeof key !== "string"))) ||
+      (Array.isArray(row.keys)
+        ? row.keys.length !== query.dimensions.length
+        : query.dimensions.length !== 0)
     )
-      return [];
-    return [
-      {
-        keys: row.keys ?? [],
-        clicks: metric(row.clicks),
-        impressions: metric(row.impressions),
-        ctr: metric(row.ctr),
-        position:
-          query.scope === "generativeAi" || query.type === "discover" ? null : metric(row.position),
-      },
-    ];
+      throw new SearchConsoleError("Search Console returned invalid analytics.");
+    const ctr = metric(row.ctr);
+    if (ctr !== null && ctr > 1)
+      throw new SearchConsoleError("Search Console returned invalid analytics.");
+    return {
+      keys: row.keys ?? [],
+      clicks: metric(row.clicks),
+      impressions: metric(row.impressions),
+      ctr,
+      position:
+        query.scope === "generativeAi" || query.type === "discover" ? null : metric(row.position),
+    };
   });
 }
 

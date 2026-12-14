@@ -21,10 +21,15 @@ export async function connectSearchConsole(
   if (!clientId?.trim())
     throw new Error("Google OAuth client ID is not configured for this build.");
   if (!identity) throw new Error("Google authentication is not supported in this browser.");
-  const allowed = await permissions.request({
-    permissions: ["identity"],
-    origins: ["https://www.googleapis.com/*", "https://searchconsole.googleapis.com/*"],
-  });
+  let allowed: boolean;
+  try {
+    allowed = await permissions.request({
+      permissions: ["identity"],
+      origins: ["https://www.googleapis.com/*", "https://searchconsole.googleapis.com/*"],
+    });
+  } catch {
+    throw new Error("Google permission request failed.");
+  }
   if (!allowed) throw new Error("Google permissions were not granted.");
   let result: { token?: string; grantedScopes?: string[] };
   try {

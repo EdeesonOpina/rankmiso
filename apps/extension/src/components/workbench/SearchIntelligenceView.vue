@@ -9,9 +9,11 @@ import {
   type SearchConsolePermissions,
 } from "../../services/search-console-auth";
 import {
+  SearchConsoleError,
   inspectSearchUrl,
   listSearchProperties,
   listSearchSitemaps,
+  previousSearchPeriod,
   querySearchAnalytics,
   type AnalyticsQuery,
   type AnalyticsRow,
@@ -28,6 +30,12 @@ const property = ref("");
 const busy = ref(false);
 const message = ref("");
 const rows = ref<AnalyticsRow[] | null>(null);
+const comparison = ref<{
+  previousStart: string;
+  previousEnd: string;
+  current: AnalyticsRow | null;
+  previous: AnalyticsRow | null;
+} | null>(null);
 const inspection = ref<SearchInspection | null>(null);
 const sitemaps = ref<SearchSitemap[] | null>(null);
 const inspectionUrl = ref("");
@@ -47,6 +55,7 @@ const clientId = (browser.runtime.getManifest() as unknown as { oauth2?: { clien
   .oauth2?.client_id;
 function resetResults() {
   rows.value = null;
+  comparison.value = null;
   inspection.value = null;
   sitemaps.value = null;
 }
@@ -81,10 +90,11 @@ async function disconnect() {
     message.value = t("searchIntelligence.cacheError");
   }
 }
-async function run(action: "analytics" | "inspect" | "sitemaps") {
+async function run(action: "analytics" | "compare" | "inspect" | "sitemaps") {
   busy.value = true;
   message.value = "";
   if (action === "analytics") rows.value = null;
+  if (action === "compare") comparison.value = null;
   if (action === "inspect") inspection.value = null;
   if (action === "sitemaps") sitemaps.value = null;
   try {
@@ -102,10 +112,46 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
         devices: devices.value,
         ...(branded.value && scope.value !== "generativeAi" ? { branded: branded.value } : {}),
       });
+    } else if (action === "compare") {
+      const previous = previousSearchPeriod(startDate.value, endDate.value);
+      if (scope.value === "generativeAi" && previous.startDate < "2026-05-18")
+        throw new Error(t("searchIntelligence.compareUnavailable"));
+      const query: AnalyticsQuery = {
+        startDate: startDate.value,
+        endDate: endDate.value,
+        type: searchType.value,
+        scope: scope.value,
+        dimensions: [],
+        countries: countries.value
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean),
+        devices: devices.value,
+        ...(branded.value && scope.value !== "generativeAi" ? { branded: branded.value } : {}),
+      };
+      const [currentRows, previousRows] = await Promise.all([
+        querySearchAnalytics(token.value, property.value, query),
+        querySearchAnalytics(token.value, property.value, { ...query, ...previous }),
+      ]);
+      comparison.value = {
+        previousStart: previous.startDate,
+        previousEnd: previous.endDate,
+        current: currentRows[0] ?? null,
+        previous: previousRows[0] ?? null,
+      };
     } else if (action === "inspect")
       inspection.value = await inspectSearchUrl(token.value, property.value, inspectionUrl.value);
     else sitemaps.value = await listSearchSitemaps(token.value, property.value);
   } catch (error) {
+    if (error instanceof SearchConsoleError && error.code === "unauthorized") {
+      const current = token.value;
+      token.value = "";
+      properties.value = [];
+      property.value = "";
+      resetResults();
+      if (identity && current)
+        await disconnectSearchConsole(identity, current).catch(() => undefined);
+    }
     message.value = error instanceof Error ? error.message : t("searchIntelligence.error");
   } finally {
     busy.value = false;
@@ -123,8 +169,8 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
     <section class="sx-panel" aria-labelledby="google-heading">
       <h2 id="google-heading">{{ t("searchIntelligence.google") }}</h2>
       <p>{{ t("searchIntelligence.privacy") }}</p>
-      <p v-if="!clientId">{{ t("searchIntelligence.unconfigured") }}</p>
-      <p v-else-if="!identity">{{ t("searchIntelligence.unsupported") }}</p>
+      <p v-if="!identity">{{ t("searchIntelligence.unsupported") }}</p>
+      <p v-else-if="!clientId">{{ t("searchIntelligence.unconfigured") }}</p>
       <button
         v-if="!token"
         type="button"
@@ -215,6 +261,62 @@ async function run(action: "analytics" | "inspect" | "sitemaps") {
           <button type="button" :disabled="busy || !property" @click="run('analytics')">
             {{ t("searchIntelligence.load") }}
           </button>
+          <button type="button" :disabled="busy || !property" @click="run('compare')">
+            {{ t("searchIntelligence.compare") }}
+          </button>
+          <p v-if="comparison">
+            {{
+              t("searchIntelligence.comparisonPeriod", {
+                start: comparison.previousStart,
+                end: comparison.previousEnd,
+              })
+            }}
+          </p>
+          <div v-if="comparison" class="search-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ t("searchIntelligence.metric") }}</th>
+                  <th>{{ t("searchIntelligence.current") }}</th>
+                  <th>{{ t("searchIntelligence.previous") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>{{ t("searchIntelligence.clicks") }}</th>
+                  <td>{{ comparison.current?.clicks ?? "—" }}</td>
+                  <td>{{ comparison.previous?.clicks ?? "—" }}</td>
+                </tr>
+                <tr>
+                  <th>{{ t("searchIntelligence.impressions") }}</th>
+                  <td>{{ comparison.current?.impressions ?? "—" }}</td>
+                  <td>{{ comparison.previous?.impressions ?? "—" }}</td>
+                </tr>
+                <tr>
+                  <th>CTR</th>
+                  <td>
+                    {{
+                      comparison.current?.ctr == null
+                        ? "—"
+                        : `${(comparison.current.ctr * 100).toFixed(2)}%`
+                    }}
+                  </td>
+                  <td>
+                    {{
+                      comparison.previous?.ctr == null
+                        ? "—"
+                        : `${(comparison.previous.ctr * 100).toFixed(2)}%`
+                    }}
+                  </td>
+                </tr>
+                <tr v-if="scope !== 'generativeAi' && searchType !== 'discover'">
+                  <th>{{ t("searchIntelligence.position") }}</th>
+                  <td>{{ comparison.current?.position ?? "—" }}</td>
+                  <td>{{ comparison.previous?.position ?? "—" }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <p>{{ t("searchIntelligence.rowLimit") }}</p>
           <p v-if="rows && !rows.length">{{ t("searchIntelligence.noData") }}</p>
           <div v-if="rows?.length" class="search-table">

@@ -1245,6 +1245,14 @@ export const messages = {
   "searchIntelligence.nonBranded": "Non-branded",
   "searchIntelligence.devices": "Devices (leave empty for all)",
   "searchIntelligence.load": "Load report",
+  "searchIntelligence.compare": "Compare previous period",
+  "searchIntelligence.comparisonPeriod":
+    "Previous period: {start} to {end}. Each column is a separate Google aggregate.",
+  "searchIntelligence.compareUnavailable":
+    "The previous period starts before generative AI reporting became available.",
+  "searchIntelligence.metric": "Metric",
+  "searchIntelligence.current": "Selected period",
+  "searchIntelligence.previous": "Previous period",
   "searchIntelligence.rowLimit":
     "Google may return only top rows. Missing rows do not mean zero traffic.",
   "searchIntelligence.noData": "No rows were returned for this report.",

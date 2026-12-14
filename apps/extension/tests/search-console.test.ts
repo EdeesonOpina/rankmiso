@@ -4,6 +4,7 @@ import {
   listSearchProperties,
   listSearchSitemaps,
   propertyContainsUrl,
+  previousSearchPeriod,
   querySearchAnalytics,
 } from "../src/services/search-console";
 
@@ -203,5 +204,35 @@ describe("Search Console provider boundary", () => {
       querySearchAnalytics("token", "site", { ...query, countries: ["US"] }),
     ).rejects.toThrow("Invalid country");
     expect(fetcher).toHaveBeenCalledOnce();
+  });
+  it("computes immediately preceding equal-length periods across leap days and years", () => {
+    expect(previousSearchPeriod("2024-03-01", "2024-03-03")).toEqual({
+      startDate: "2024-02-27",
+      endDate: "2024-02-29",
+    });
+    expect(previousSearchPeriod("2026-01-01", "2026-01-01")).toEqual({
+      startDate: "2025-12-31",
+      endDate: "2025-12-31",
+    });
+    expect(() => previousSearchPeriod("2026-02-30", "2026-03-01")).toThrow("Invalid");
+  });
+
+  it("rejects invalid metrics and impossible aggregate response shapes", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ rows: [{ clicks: -1 }] })))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ rows: [{ clicks: 1 }, { clicks: 2 }] })),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    const query = {
+      startDate: "2026-11-01",
+      endDate: "2026-11-01",
+      scope: "overall" as const,
+      type: "web" as const,
+      dimensions: [],
+    };
+    await expect(querySearchAnalytics("token", "site", query)).rejects.toThrow("invalid analytics");
+    await expect(querySearchAnalytics("token", "site", query)).rejects.toThrow("invalid analytics");
   });
 });

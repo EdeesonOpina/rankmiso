@@ -43,4 +43,12 @@ describe("Search Console authentication", () => {
     );
     expect(identity.removeCachedAuthToken).toHaveBeenCalledWith({ token: "private" });
   });
+  it("sanitizes permission API errors without requesting a token", async () => {
+    const identity = { getAuthToken: vi.fn(), removeCachedAuthToken: vi.fn() };
+    const permissions = { request: vi.fn().mockRejectedValue(new Error("private browser detail")) };
+    await expect(connectSearchConsole("client", identity, permissions)).rejects.toThrow(
+      "permission request failed",
+    );
+    expect(identity.getAuthToken).not.toHaveBeenCalled();
+  });
 });
