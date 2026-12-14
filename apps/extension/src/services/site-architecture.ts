@@ -11,11 +11,22 @@ export interface ArchitectureNode {
   outgoing: number;
 }
 
+export interface ArchitectureOpportunity {
+  kind: "deep" | "fewIncoming" | "redirect" | "noncanonical" | "broken" | "sitemapCandidate";
+  url: string;
+  source?: string;
+  detail?: string;
+}
+
 export interface ArchitectureGraph {
   nodes: ArchitectureNode[];
   edges: Array<{ source: string; target: string }>;
   incomplete: boolean;
   potentialOrphans: string[];
+  components: string[][];
+  directories: Array<{ path: string; pages: number }>;
+  opportunities: ArchitectureOpportunity[];
+  opportunitiesTruncated: boolean;
 }
 
 /** Analyze only observed, successfully analyzed pages; never request more data. */
@@ -36,7 +47,29 @@ export function buildArchitecture(
   }
   const edges: ArchitectureGraph["edges"] = [];
   const outgoing = new Map<string, Set<string>>();
-  const incoming = new Map<string, number>();
+  const observedOutgoing = new Map<string, number>();
+  const observedIncoming = new Set<string>();
+  const observedCounts = new Map<string, number>();
+  const sitemapPages = new Set<string>();
+  const failedPages = new Set<string>();
+  const opportunities: ArchitectureOpportunity[] = [];
+  let opportunitiesTruncated = false;
+  const opportunityKeys = new Set<string>();
+  function addOpportunity(item: ArchitectureOpportunity) {
+    const key = `${item.kind}\0${item.source ?? ""}\0${item.url}`;
+    if (opportunityKeys.has(key)) return;
+    opportunityKeys.add(key);
+    if (opportunities.length < 200) opportunities.push(item);
+    else opportunitiesTruncated = true;
+  }
+  for (const page of session.pages) {
+    const original = crawlUrl(page.url, session.origin);
+    if (!original) continue;
+    const identity = identities.get(original) ?? original;
+    if (page.fromSitemap && identities.has(original)) sitemapPages.add(identity);
+    if (!page.skipped && (page.error || (page.status !== null && page.status >= 400)))
+      failedPages.add(original);
+  }
   let incomplete =
     session.status !== "complete" ||
     session.partial ||
@@ -51,6 +84,7 @@ export function buildArchitecture(
   for (const page of pages) {
     const source = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
     const targets = new Set<string>();
+    const observedTargets = new Set<string>();
     outgoing.set(source, targets);
     for (const url of page.internalLinks) {
       const cacheKey = url.startsWith("/") ? `${source}\0${url}` : url;
@@ -61,15 +95,29 @@ export function buildArchitecture(
       }
       if (!normalized) continue;
       const target = identities.get(normalized) ?? normalized;
-      if (!byUrl.has(target) || targets.has(target)) continue;
+      if (failedPages.has(normalized)) addOpportunity({ kind: "broken", source, url: normalized });
+      if (target !== normalized)
+        addOpportunity({ kind: "redirect", source, url: normalized, detail: target });
+      const targetPage = byUrl.get(target);
+      if (targetPage) {
+        observedIncoming.add(target);
+        if (!observedTargets.has(target)) {
+          observedTargets.add(target);
+          observedCounts.set(target, (observedCounts.get(target) ?? 0) + 1);
+        }
+        const canonical = targetPage.canonical ? crawlUrl(targetPage.canonical, target) : null;
+        if (canonical && canonical !== target)
+          addOpportunity({ kind: "noncanonical", source, url: target, detail: canonical });
+      }
+      if (!targetPage || targets.has(target)) continue;
       if (edges.length >= MAX_EDGES) {
         incomplete = true;
         continue;
       }
       targets.add(target);
       edges.push({ source, target });
-      incoming.set(target, (incoming.get(target) ?? 0) + 1);
     }
+    observedOutgoing.set(source, observedTargets.size);
   }
 
   const depths = new Map<string, number>();
@@ -91,29 +139,70 @@ export function buildArchitecture(
       queue.push(target);
     }
   }
+  const nodes = pages.map((page) => {
+    const url = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
+    return {
+      url,
+      depth: depths.get(url) ?? null,
+      incoming: observedCounts.get(url) ?? 0,
+      outgoing: observedOutgoing.get(url) ?? 0,
+    };
+  });
+  const entry =
+    identities.get(crawlUrl(session.startUrl, session.origin) ?? "") ?? session.startUrl;
+  const potentialOrphans = nodes
+    .filter(
+      (node) => sitemapPages.has(node.url) && node.url !== entry && !observedIncoming.has(node.url),
+    )
+    .map((node) => node.url);
+  for (const node of nodes) {
+    if (node.depth !== null && node.depth >= 4)
+      addOpportunity({ kind: "deep", url: node.url, detail: String(node.depth) });
+    const count = observedCounts.get(node.url) ?? 0;
+    if (node.url !== entry && count <= 1)
+      addOpportunity({ kind: "fewIncoming", url: node.url, detail: String(count) });
+  }
+  for (const url of potentialOrphans) addOpportunity({ kind: "sitemapCandidate", url });
+  const neighbors = new Map(nodes.map((node) => [node.url, new Set<string>()]));
+  for (const edge of edges) {
+    neighbors.get(edge.source)?.add(edge.target);
+    neighbors.get(edge.target)?.add(edge.source);
+  }
+  const seen = new Set<string>();
+  const components: string[][] = [];
+  for (const node of nodes) {
+    if (seen.has(node.url)) continue;
+    const component = [node.url];
+    seen.add(node.url);
+    for (let i = 0; i < component.length; i++)
+      for (const next of neighbors.get(component[i]!) ?? []) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          component.push(next);
+        }
+      }
+    components.push(component);
+  }
+  const directoryCounts = new Map<string, number>();
+  for (const node of nodes) {
+    let path: string;
+    try {
+      path = new URL(node.url).pathname;
+    } catch {
+      continue;
+    }
+    const segment = path.split("/")[1];
+    const directory = segment ? `/${segment}/` : "/";
+    directoryCounts.set(directory, (directoryCounts.get(directory) ?? 0) + 1);
+  }
   return {
-    nodes: pages.map((page) => {
-      const url = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
-      return {
-        url,
-        depth: depths.get(url) ?? null,
-        incoming: incoming.get(url) ?? 0,
-        outgoing: outgoing.get(url)?.size ?? 0,
-      };
-    }),
+    nodes,
     edges,
     incomplete,
-    potentialOrphans: pages
-      .filter((page) => {
-        const url = crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page);
-        return (
-          page.fromSitemap &&
-          url !==
-            (identities.get(crawlUrl(session.startUrl, session.origin) ?? "") ??
-              session.startUrl) &&
-          !incoming.has(url)
-        );
-      })
-      .map((page) => crawlUrl(pageIdentity(page), session.origin) ?? pageIdentity(page)),
+    potentialOrphans,
+    components,
+    directories: [...directoryCounts].map(([path, pages]) => ({ path, pages })),
+    opportunities,
+    opportunitiesTruncated,
   };
 }

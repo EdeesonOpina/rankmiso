@@ -91,4 +91,64 @@ describe("observed site architecture", () => {
     expect(graph.potentialOrphans).toEqual([`${origin}/candidate`]);
     expect(graph.incomplete).toBe(true);
   });
+  it("reports observed redirect, canonical and failed targets without inferring canonical edges", () => {
+    const graph = buildArchitecture(
+      session([
+        page("/", ["/old", "/bad"]),
+        page("/old", [], { finalUrl: `${origin}/new` }),
+        page("/new", [], { canonical: `${origin}/canonical` }),
+        page("/canonical"),
+        page("/bad", [], { status: 404, error: "HTTP 404", analyzed: false }),
+      ]),
+    );
+    expect(graph.opportunities).toContainEqual({
+      kind: "redirect",
+      source: `${origin}/`,
+      url: `${origin}/old`,
+      detail: `${origin}/new`,
+    });
+    expect(graph.opportunities).toContainEqual({
+      kind: "noncanonical",
+      source: `${origin}/`,
+      url: `${origin}/new`,
+      detail: `${origin}/canonical`,
+    });
+    expect(graph.opportunities).toContainEqual({
+      kind: "broken",
+      source: `${origin}/`,
+      url: `${origin}/bad`,
+    });
+    expect(graph.edges).not.toContainEqual({ source: `${origin}/`, target: `${origin}/canonical` });
+    expect(graph.incomplete).toBe(true);
+  });
+
+  it("tracks disconnected observed components, cycles, and sitemap redirect aliases", () => {
+    const graph = buildArchitecture(
+      session([
+        page("/", ["/a"]),
+        page("/a", ["/"]),
+        page("/old", [], { fromSitemap: true, finalUrl: `${origin}/orphan` }),
+        page("/orphan"),
+        page("/docs/topic"),
+      ]),
+    );
+    expect(graph.components.map((group) => group.length)).toEqual([2, 1, 1]);
+    expect(graph.potentialOrphans).toEqual([`${origin}/orphan`]);
+    expect(graph.directories).toContainEqual({ path: "/docs/", pages: 1 });
+  });
+
+  it("does not invent orphan candidates when a link falls beyond the drawn edge limit", () => {
+    const pages = Array.from({ length: 100 }, (_, index) =>
+      page(
+        index ? `/${index}` : "/",
+        Array.from({ length: 100 }, (_, n) => (n ? `/${n}` : "/")),
+        index === 99 ? { fromSitemap: true } : {},
+      ),
+    );
+    const graph = buildArchitecture(session(pages));
+    expect(graph.edges).toHaveLength(5000);
+    expect(graph.incomplete).toBe(true);
+    expect(graph.potentialOrphans).not.toContain(`${origin}/99`);
+    expect(graph.nodes.find((node) => node.url === `${origin}/99`)?.incoming).toBe(100);
+  });
 });

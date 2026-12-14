@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { CrawlSession } from "../../services/site-crawl";
-import { buildArchitecture } from "../../services/site-architecture";
+import { buildArchitecture, type ArchitectureOpportunity } from "../../services/site-architecture";
+import type { MessageKey } from "../../locales/en";
 import { useI18n } from "../../composables/useI18n";
 
 const props = defineProps<{ session: CrawlSession }>();
@@ -12,6 +13,29 @@ const selected = ref("");
 const zoom = ref(1);
 const pan = ref({ x: 0, y: 0 });
 const dragging = ref<{ x: number; y: number } | null>(null);
+const labels: Record<ArchitectureOpportunity["kind"], { title: MessageKey; action: MessageKey }> = {
+  deep: { title: "site.architecture.opportunity.deep", action: "site.architecture.action.deep" },
+  fewIncoming: {
+    title: "site.architecture.opportunity.fewIncoming",
+    action: "site.architecture.action.fewIncoming",
+  },
+  redirect: {
+    title: "site.architecture.opportunity.redirect",
+    action: "site.architecture.action.redirect",
+  },
+  noncanonical: {
+    title: "site.architecture.opportunity.noncanonical",
+    action: "site.architecture.action.noncanonical",
+  },
+  broken: {
+    title: "site.architecture.opportunity.broken",
+    action: "site.architecture.action.broken",
+  },
+  sitemapCandidate: {
+    title: "site.architecture.opportunity.sitemapCandidate",
+    action: "site.architecture.action.sitemapCandidate",
+  },
+};
 const graph = computed(() => buildArchitecture(props.session));
 const visible = computed(() =>
   graph.value.nodes.filter((node) => {
@@ -140,6 +164,29 @@ function move(event: PointerEvent) {
         <option v-for="node in visible" :key="node.url" :value="node.url">{{ node.url }}</option>
       </select></label
     >
+    <section class="architecture-details" :aria-label="t('site.architecture.observations')">
+      <h3>{{ t("site.architecture.observations") }}</h3>
+      <p>{{ t("site.architecture.components", { count: n(graph.components.length) }) }}</p>
+      <p>{{ t("site.architecture.structureNote") }}</p>
+      <ul>
+        <li v-for="directory in graph.directories" :key="directory.path">
+          {{ directory.path }} — {{ n(directory.pages) }}
+        </li>
+      </ul>
+      <p v-if="graph.opportunitiesTruncated">{{ t("site.architecture.opportunitiesTruncated") }}</p>
+      <p v-if="!graph.opportunities.length">{{ t("site.architecture.noOpportunities") }}</p>
+      <ul>
+        <li v-for="(item, index) in graph.opportunities" :key="index">
+          <strong>{{ t(labels[item.kind].title) }}</strong
+          >: {{ item.url }}
+          <span v-if="item.source"> · {{ t("site.architecture.source") }}: {{ item.source }}</span>
+          <span v-if="item.detail">
+            · {{ t("site.architecture.evidence") }}: {{ item.detail }}</span
+          >
+          <p>{{ t(labels[item.kind].action) }}</p>
+        </li>
+      </ul>
+    </section>
     <div v-if="selectedNode" class="architecture-details">
       <h3>{{ selectedPage?.title || selectedNode.url }}</h3>
       <p>{{ selectedNode.url }}</p>

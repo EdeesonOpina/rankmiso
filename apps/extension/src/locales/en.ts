@@ -1341,6 +1341,33 @@ export const messages = {
   "site.architecture.status": "HTTP status",
   "site.architecture.canonical": "Canonical",
   "site.architecture.relationships": "Observed incoming and outgoing relationships",
+  "site.architecture.observations": "Observed architecture opportunities",
+  "site.architecture.components":
+    "{count} connected sections in the observed graph; missing links may change this count.",
+  "site.architecture.structureNote":
+    "URL path groups describe address structure, not navigation hierarchy. Counts include analyzed pages only.",
+  "site.architecture.opportunitiesTruncated": "Only the first 200 observations are shown.",
+  "site.architecture.noOpportunities": "No opportunities were observed in these pages.",
+  "site.architecture.source": "Source",
+  "site.architecture.evidence": "Observed value",
+  "site.architecture.opportunity.deep": "Deep observed page",
+  "site.architecture.action.deep":
+    "Review whether useful navigation can reach this page in fewer clicks.",
+  "site.architecture.opportunity.fewIncoming": "Few observed incoming pages",
+  "site.architecture.action.fewIncoming":
+    "Review relevant internal links; the crawl may not include every source page.",
+  "site.architecture.opportunity.redirect": "Link to observed redirect",
+  "site.architecture.action.redirect":
+    "Consider linking directly to the final address after checking the redirect.",
+  "site.architecture.opportunity.noncanonical": "Link to a page declaring another canonical",
+  "site.architecture.action.noncanonical":
+    "Review the canonical declaration and link target together.",
+  "site.architecture.opportunity.broken": "Link to an observed failed target",
+  "site.architecture.action.broken":
+    "Verify the target and update or repair the link if the failure persists.",
+  "site.architecture.opportunity.sitemapCandidate": "Potential orphan candidate",
+  "site.architecture.action.sitemapCandidate":
+    "Check links from pages outside this crawl before deciding whether this page is orphaned.",
   "site.analyzed": "Pages analyzed",
   "site.coverage": "Site coverage",
   "site.coverageTag": "Site coverage · Bounded crawl",
