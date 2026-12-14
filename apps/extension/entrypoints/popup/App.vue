@@ -30,6 +30,7 @@ import HistoryScreen from "../../src/components/popup/HistoryScreen.vue";
 import ExportScreen from "../../src/components/popup/ExportScreen.vue";
 import SettingsScreen from "../../src/components/popup/SettingsScreen.vue";
 import AiSearchScreen from "../../src/components/popup/AiSearchScreen.vue";
+import SearchIntelligenceScreen from "../../src/components/popup/SearchIntelligenceScreen.vue";
 import AIIntegrationsView from "../../src/components/workbench/AIIntegrationsView.vue";
 
 const { t } = useI18n();
@@ -77,6 +78,7 @@ const screens = {
   site: SiteScreen,
   sitemaps: SitemapsScreen,
   "ai-search": AiSearchScreen,
+  "search-intelligence": SearchIntelligenceScreen,
   reports: HistoryScreen,
   export: ExportScreen,
   "ai-integrations": AIIntegrationsView,
@@ -101,6 +103,7 @@ const footLabel: Record<keyof typeof screens, MessageKey> = {
   site: "pm.foot.site",
   sitemaps: "pm.foot.sitemaps",
   "ai-search": "pm.foot.aiSearch",
+  "search-intelligence": "searchIntelligence.open",
   reports: "pm.foot.history",
   export: "pm.foot.export",
   "ai-integrations": "ai.open",

@@ -65,6 +65,7 @@ import AccessibilityView from "./AccessibilityView.vue";
 import SiteView from "./SiteView.vue";
 import SitemapsView from "./SitemapsView.vue";
 import AiSearchView from "./AiSearchView.vue";
+import SearchIntelligenceView from "./SearchIntelligenceView.vue";
 import HistoryView from "./HistoryView.vue";
 import ExportView from "./ExportView.vue";
 import SettingsView from "./SettingsView.vue";
@@ -117,6 +118,7 @@ const icons: Record<string, Component> = {
   site: PanelsTopLeft,
   sitemaps: Network,
   "ai-search": Radar,
+  "search-intelligence": Gauge,
   reports: Clock,
   export: Download,
   "ai-integrations": Cpu,
@@ -140,6 +142,7 @@ const views: Record<string, Component> = {
   site: SiteView,
   sitemaps: SitemapsView,
   "ai-search": AiSearchView,
+  "search-intelligence": SearchIntelligenceView,
   reports: HistoryView,
   export: ExportView,
   "ai-integrations": AIIntegrationsView,
@@ -541,7 +544,12 @@ provide(workbenchKey, {
         </p>
         <component
           :is="views[section]"
-          v-if="audit || section === 'settings' || section === 'ai-integrations'"
+          v-if="
+            audit ||
+            section === 'settings' ||
+            section === 'ai-integrations' ||
+            section === 'search-intelligence'
+          "
           :key="section"
           :audit="audit"
         />

@@ -30,7 +30,20 @@ export default defineConfig({
       ...permissionsConfig.required.map((permission) => permission.name),
       ...(browser === "firefox" ? [] : ["sidePanel"]),
     ],
-    optional_permissions: ["tabs", "nativeMessaging", "webRequest"],
+    optional_permissions: [
+      "tabs",
+      "nativeMessaging",
+      "webRequest",
+      ...(browser === "firefox" ? [] : ["identity"]),
+    ],
+    ...(browser !== "firefox" && process.env.RANKMISO_GOOGLE_OAUTH_CLIENT_ID
+      ? {
+          oauth2: {
+            client_id: process.env.RANKMISO_GOOGLE_OAUTH_CLIENT_ID,
+            scopes: ["https://www.googleapis.com/auth/webmasters.readonly"],
+          },
+        }
+      : {}),
     // Runtime requests still name a single selected scheme and hostname.
     optional_host_permissions: [...permissionsConfig.optionalHosts],
     content_security_policy: {
