@@ -156,4 +156,16 @@ describe("Search Intelligence", () => {
     expect(wrapper.text()).toContain("Connect Google");
     expect(harness.identity.removeCachedAuthToken).toHaveBeenCalledWith({ token: "private" });
   });
+  it("clears incompatible selections when switching to Discover", async () => {
+    const wrapper = mount(SearchIntelligenceView);
+    await wrapper.find("button").trigger("click");
+    await flushPromises();
+    const selects = wrapper.findAll("select");
+    await selects[3]!.setValue("query");
+    await selects[2]!.setValue("discover");
+    expect((selects[3]!.element as HTMLSelectElement).value).toBe("date");
+    expect(selects[3]!.find('option[value="query"]').attributes("disabled")).toBeDefined();
+    expect(selects[3]!.find('option[value="device"]').attributes("disabled")).toBeDefined();
+    expect(selects[4]!.attributes("disabled")).toBeDefined();
+  });
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { browser } from "wxt/browser";
 import { useI18n } from "../../composables/useI18n";
 import {
@@ -48,6 +48,15 @@ const dimension = ref<AnalyticsQuery["dimensions"][number]>("date");
 const countries = ref("");
 const branded = ref<"" | "BRANDED" | "NON_BRANDED">("");
 const devices = ref<Array<"DESKTOP" | "MOBILE" | "TABLET">>([]);
+watch([scope, searchType], ([nextScope, nextType]) => {
+  if (
+    (nextScope === "generativeAi" && dimension.value === "query") ||
+    (nextType === "discover" && ["query", "device"].includes(dimension.value))
+  )
+    dimension.value = "date";
+  if (nextScope === "generativeAi" || nextType === "discover") branded.value = "";
+  if (nextType === "discover") devices.value = [];
+});
 const identity = !import.meta.env.FIREFOX
   ? (browser.identity as unknown as SearchConsoleIdentity | undefined)
   : undefined;
@@ -223,11 +232,16 @@ async function run(action: "analytics" | "compare" | "inspect" | "sitemaps") {
             <select v-model="dimension" :disabled="busy" @change="resetResults">
               <option value="date">{{ t("searchIntelligence.date") }}</option>
               <option value="page">{{ t("searchIntelligence.page") }}</option>
-              <option value="query" :disabled="scope === 'generativeAi'">
+              <option
+                value="query"
+                :disabled="scope === 'generativeAi' || searchType === 'discover'"
+              >
                 {{ t("searchIntelligence.query") }}
               </option>
               <option value="country">{{ t("searchIntelligence.country") }}</option>
-              <option value="device">{{ t("searchIntelligence.device") }}</option>
+              <option value="device" :disabled="searchType === 'discover'">
+                {{ t("searchIntelligence.device") }}
+              </option>
             </select></label
           >
           <label
@@ -238,7 +252,7 @@ async function run(action: "analytics" | "compare" | "inspect" | "sitemaps") {
             >{{ t("searchIntelligence.branded") }}
             <select
               v-model="branded"
-              :disabled="busy || scope === 'generativeAi'"
+              :disabled="busy || scope === 'generativeAi' || searchType === 'discover'"
               @change="resetResults"
             >
               <option value="">{{ t("searchIntelligence.allQueries") }}</option>
@@ -253,7 +267,7 @@ async function run(action: "analytics" | "compare" | "inspect" | "sitemaps") {
                 v-model="devices"
                 type="checkbox"
                 :value="device"
-                :disabled="busy"
+                :disabled="busy || searchType === 'discover'"
                 @change="resetResults"
               />
               {{ device }}</label

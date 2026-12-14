@@ -169,17 +169,20 @@ describe("Search Console provider boundary", () => {
       inspectSearchUrl("token", "sc-domain:example.com", "https://example.com/a"),
     ).rejects.toThrow("invalid inspection");
   });
-  it("sends documented multi-value and branded filters without inventing Discover position", async () => {
+  it("sends documented filters and rejects unsupported Discover combinations", async () => {
     const fetcher = vi
       .fn()
-      .mockResolvedValue(
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ rows: [{ keys: ["2026-12-01"], position: 12 }] })),
+      )
+      .mockResolvedValueOnce(
         new Response(JSON.stringify({ rows: [{ keys: ["2026-12-01"], position: 12 }] })),
       );
     vi.stubGlobal("fetch", fetcher);
     const query = {
       startDate: "2026-11-01",
       endDate: "2026-12-01",
-      type: "discover" as const,
+      type: "web" as const,
       scope: "overall" as const,
       dimensions: ["date" as const],
       countries: ["USA", "GBR"],
@@ -187,7 +190,7 @@ describe("Search Console provider boundary", () => {
       branded: "BRANDED" as const,
     };
     const rows = await querySearchAnalytics("token", "sc-domain:example.com", query);
-    expect(rows[0]?.position).toBeNull();
+    expect(rows[0]?.position).toBe(12);
     expect(JSON.parse(fetcher.mock.calls[0]![1].body).dimensionFilterGroups).toEqual([
       {
         groupType: "and",
@@ -203,7 +206,17 @@ describe("Search Console provider boundary", () => {
     await expect(
       querySearchAnalytics("token", "site", { ...query, countries: ["US"] }),
     ).rejects.toThrow("Invalid country");
+    await expect(
+      querySearchAnalytics("token", "site", { ...query, type: "discover" }),
+    ).rejects.toThrow("not supported for Discover");
     expect(fetcher).toHaveBeenCalledOnce();
+    const discoverRows = await querySearchAnalytics("token", "site", {
+      ...query,
+      type: "discover",
+      devices: [],
+      branded: undefined,
+    });
+    expect(discoverRows[0]?.position).toBeNull();
   });
   it("computes immediately preceding equal-length periods across leap days and years", () => {
     expect(previousSearchPeriod("2024-03-01", "2024-03-03")).toEqual({

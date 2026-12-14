@@ -240,6 +240,14 @@ export async function querySearchAnalytics(
     throw new Error("Unsupported generative AI date or dimension.");
   const { countries = [], devices = [], branded, ...parameters } = query;
   if (
+    query.type === "discover" &&
+    (query.dimensions.includes("query") ||
+      query.dimensions.includes("device") ||
+      devices.length ||
+      branded)
+  )
+    throw new Error("The selected filter or dimension is not supported for Discover.");
+  if (
     countries.length > 20 ||
     countries.some((country) => !/^[A-Z]{3}$/.test(country)) ||
     devices.length > 3 ||
