@@ -153,6 +153,55 @@ test("site explorer crawls one host, skips robots, and stops", async ({
     await issueSearch.fill("");
     await siteViews.getByRole("button", { name: "Links" }).click();
     await expect(report.getByText("Few incoming links observed")).toBeVisible();
+    const graphStart = Date.now();
+    await siteViews.getByRole("button", { name: "Architecture" }).click();
+    const architecture = report.getByRole("region", { name: "Site architecture" });
+    await expect(
+      architecture.getByRole("img", { name: /Observed internal-link graph/ }),
+    ).toBeVisible();
+    console.info(
+      `Architecture view visible in ${Date.now() - graphStart} ms (small crawl fixture)`,
+    );
+    await expect(architecture.locator("path.architecture-edge").first()).toHaveAttribute(
+      "marker-end",
+      /architecture-arrow/,
+    );
+    await architecture.getByLabel("Select page").selectOption(`${origin}/a.html`);
+    await expect(architecture.getByText(/Observed click depth/)).toBeVisible();
+    await expect(architecture.locator("path.architecture-edge.incoming")).not.toHaveCount(0);
+    await expect(architecture.locator("path.architecture-edge.outgoing")).not.toHaveCount(0);
+    const edgeStroke = await architecture
+      .locator("path.architecture-edge.incoming")
+      .first()
+      .evaluate((edge) => getComputedStyle(edge).stroke);
+    const nodeFill = await architecture
+      .locator("svg circle")
+      .first()
+      .evaluate((node) => getComputedStyle(node).fill);
+    expect(edgeStroke).not.toBe("none");
+    expect(nodeFill).not.toBe("rgb(0, 0, 0)");
+    await architecture
+      .locator("svg")
+      .screenshot({ path: testInfo.outputPath("directed-architecture.png") });
+    const zoom = architecture.getByRole("button", { name: "Zoom in" });
+    await zoom.focus();
+    await report.keyboard.press("Enter");
+    await expect(architecture.locator("svg > g")).toHaveAttribute("transform", /scale\(1\.25\)/);
+    const pan = architecture.getByRole("button", { name: "Pan right" });
+    await pan.focus();
+    await report.keyboard.press("Enter");
+    await expect(architecture.locator("svg > g")).toHaveAttribute(
+      "transform",
+      /translate\(-40 0\)/,
+    );
+    await report.getByRole("button", { name: "Use dark theme" }).click();
+    await expect(
+      architecture.getByRole("img", { name: /Observed internal-link graph/ }),
+    ).toBeVisible();
+    await report.getByRole("button", { name: "Use light theme" }).click();
+    await architecture.getByLabel("Search URLs").fill("a.html");
+    await expect(architecture.locator('svg g[role="button"]')).toHaveCount(1);
+    await architecture.getByLabel("Search URLs").fill("");
     await siteViews.getByRole("button", { name: "Pages" }).click();
     await report.getByLabel("Search pages").fill("a.html");
     await report.getByRole("button", { name: `${origin}/a.html` }).click();
@@ -181,9 +230,9 @@ test("site explorer crawls one host, skips robots, and stops", async ({
       ),
     ).toBeVisible();
     await expect(report.getByText(/pages with incomplete link data/)).toHaveCount(0);
-    for (const view of ["Overview", "Issues", "Pages", "Links", "Compare"]) {
+    for (const view of ["Overview", "Issues", "Pages", "Links", "Architecture", "Compare"]) {
       await siteViews.getByRole("button", { name: view }).click();
-      for (const width of [390, 768, 1024, 1440]) {
+      for (const width of [350, 390, 768, 1024, 1440]) {
         await report.setViewportSize({ width, height: 900 });
         expect(
           await report.evaluate(

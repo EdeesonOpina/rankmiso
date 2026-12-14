@@ -94,7 +94,9 @@ test("Firefox package includes its add-on id and local WASM asset", async () => 
     version?: string;
     host_permissions?: string[];
     optional_host_permissions?: string[];
+    optional_permissions?: string[];
     permissions?: string[];
+    oauth2?: unknown;
   };
   const assets = await readdir(join(extensionPath, "assets"));
   const chunks = await readdir(join(extensionPath, "chunks"));
@@ -123,7 +125,9 @@ test("Firefox package includes its add-on id and local WASM asset", async () => 
   expect(manifest.permissions).toEqual(["storage", "activeTab", "scripting"]);
   expect(manifest.optional_host_permissions).toEqual(["http://*/*", "https://*/*"]);
   expect(builtCode).not.toContain("pagespeedonline/v5/runPagespeed");
-  expect(builtCode).not.toContain("https://www.googleapis.com");
+  // Google client code is bundled, but Firefox has no Identity permission or configured OAuth flow.
+  expect(manifest.optional_permissions).not.toContain("identity");
+  expect(manifest.oauth2).toBeUndefined();
   expect(builtCode).toContain("/robots.txt");
   expect(builtCode).toContain("A redirect left this host and was not followed.");
   expect(assets.some((asset) => asset.endsWith(".wasm"))).toBe(true);
@@ -141,6 +145,57 @@ test("Chromium declares optional HTTP/HTTPS access without requiring it", async 
 
   expect(manifest.host_permissions).toBeUndefined();
   expect(manifest.permissions).toEqual(["storage", "activeTab", "scripting", "sidePanel"]);
-  expect(manifest.optional_permissions).toEqual(["tabs", "nativeMessaging", "webRequest"]);
+  expect(manifest.optional_permissions).toEqual([
+    "tabs",
+    "nativeMessaging",
+    "webRequest",
+    "identity",
+  ]);
   expect(manifest.optional_host_permissions).toEqual(["http://*/*", "https://*/*"]);
+});
+
+test("Search Intelligence opens without credentials and makes no provider requests", async () => {
+  const extensionPath = resolve(".output/chrome-mv3");
+  const userDataDir = await mkdtemp(join(tmpdir(), "rankmiso-search-intelligence-"));
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    headless: true,
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const page = await context.newPage();
+    const providers: string[] = [];
+    page.on("request", (request) => {
+      const url = request.url();
+      if (
+        url.startsWith("https://www.googleapis.com/") ||
+        url.startsWith("https://searchconsole.googleapis.com/") ||
+        url.startsWith("https://ssl.bing.com/")
+      )
+        providers.push(url);
+    });
+    await page.goto(
+      `chrome-extension://${new URL(worker.url()).host}/dashboard.html?section=search-intelligence`,
+    );
+    await expect(page.getByRole("heading", { name: "Search Intelligence" })).toBeVisible();
+    await expect(
+      page.getByText("This build has no Google OAuth client ID configured."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect Google" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Connect Bing" })).toBeDisabled();
+    for (const width of [350, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(page.getByRole("heading", { name: "Search Intelligence" })).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+        ),
+      ).toBe(true);
+    }
+    expect(providers).toEqual([]);
+  } finally {
+    await context.close();
+    await rm(userDataDir, { recursive: true, force: true });
+  }
 });

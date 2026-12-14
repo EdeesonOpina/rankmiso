@@ -79,6 +79,7 @@ import { useWorkbench } from "./context";
 import PageHeading from "./PageHeading.vue";
 import { categoryIcon } from "./site-icons";
 import SiteComparePanel from "./SiteComparePanel.vue";
+import SiteArchitecturePanel from "./SiteArchitecturePanel.vue";
 import SiteCrawlConsole from "./SiteCrawlConsole.vue";
 import SxPanel from "./SxPanel.vue";
 import SiteRelationsPanel from "./SiteRelationsPanel.vue";
@@ -100,7 +101,9 @@ const filter = ref("all");
 const sort = ref("url");
 const shown = ref(40);
 const selectedUrl = ref("");
-const activeView = ref<"overview" | "issues" | "pages" | "links" | "compare">("overview");
+const activeView = ref<"overview" | "issues" | "pages" | "links" | "architecture" | "compare">(
+  "overview",
+);
 const history = ref<HistoryRead>({ snapshots: [], unreadable: 0, corruptStore: false });
 const baselineId = ref("");
 const comparisonId = ref("live");
@@ -847,7 +850,7 @@ function limitLabel(limit: CrawlLimitReason): string {
 
     <nav class="sx-tabs site-views" :aria-label="t('site.views')">
       <button
-        v-for="view in ['overview', 'issues', 'pages', 'links', 'compare'] as const"
+        v-for="view in ['overview', 'issues', 'pages', 'links', 'architecture', 'compare'] as const"
         :key="view"
         type="button"
         :class="{ active: activeView === view }"
@@ -881,6 +884,11 @@ function limitLabel(limit: CrawlLimitReason): string {
         <Play class="ic" aria-hidden="true" /> {{ t("site.empty.cta") }}
       </button>
     </section>
+
+    <SiteArchitecturePanel
+      v-else-if="activeView === 'architecture' && session"
+      :session="session"
+    />
 
     <!-- Overview -->
     <section
